@@ -1,0 +1,16 @@
+{
+  "formatVersion": 1,
+  "passTypeIdentifier": "pass.com.example.poac",
+  "teamIdentifier": "YOURTEAMID",
+  "organizationName": "POAC WALLET",
+  "description": "Customer loyalty card",
+  "logoText": "POAC WALLET",
+  "foregroundColor": "rgb(255,255,255)",
+  "backgroundColor": "rgb(23,63,53)",
+  "labelColor": "rgb(224,205,151)",
+  "storeCard": {
+    "primaryFields": [],
+    "secondaryFields": [],
+    "auxiliaryFields": []
+  }
+}

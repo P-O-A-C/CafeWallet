@@ -1,0 +1,8 @@
+name = "poac-wallet-edge"
+main = "worker.js"
+compatibility_date = "2026-12-16"
+workers_dev = true
+
+# Set secrets separately:
+# wrangler secret put POAC_API_ORIGIN
+# wrangler secret put POAC_EDGE_TOKEN

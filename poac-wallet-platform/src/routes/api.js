@@ -1,0 +1,467 @@
+const express = require('express');
+const { requireSupabase, requireTenantRole } = require('../middleware/auth');
+const { appleReadiness, createApplePass } = require('../services/apple-wallet');
+const { googleReadiness, createOrUpdateGooglePass, updateGooglePass, updateGoogleClass } = require('../services/google-wallet');
+const { apnsReadiness, notifyAppleDevices } = require('../services/apple-apns');
+const { loadMembershipContext, getOrCreateWalletCard, updateWalletCard } = require('../services/wallet-store');
+
+function makeApiRouter({ config, adminClient }) {
+  const router = express.Router();
+  const auth = requireSupabase(config);
+
+  router.get('/health', (req, res) => res.json({ ok: true, name: 'POAC WALLET API', version: '0.1.0' }));
+  router.get('/wallet/status', (req, res) => res.json({
+    google: googleReadiness(config),
+    apple: appleReadiness(config),
+    appleUpdates: apnsReadiness(config),
+    databaseConfigured: Boolean(config.SUPABASE_URL && config.SUPABASE_SERVICE_ROLE_KEY)
+  }));
+
+  router.get('/me', auth, async (req, res, next) => {
+    try {
+      const [{ data: profile, error: profileError }, { data: memberships, error: membersError }, { data: platformAdmin }] = await Promise.all([
+        req.supabase.from('profiles').select('*').eq('user_id', req.user.id).maybeSingle(),
+        req.supabase.from('tenant_members').select('tenant_id,role,status,tenants(name,slug,status)').eq('user_id', req.user.id),
+        req.supabase.from('platform_admins').select('role').eq('user_id', req.user.id).maybeSingle()
+      ]);
+      if (profileError) throw profileError;
+      if (membersError) throw membersError;
+      return res.json({ user: { id: req.user.id, email: req.user.email }, profile, businesses: memberships || [], platformRole: platformAdmin?.role || null });
+    } catch (error) { next(error); }
+  });
+
+  router.get('/platform/tenants', auth, async (req, res, next) => {
+    try {
+      const { data: platformAdmin, error: checkError } = await req.supabase.from('platform_admins')
+        .select('role').eq('user_id', req.user.id).maybeSingle();
+      if (checkError) throw checkError;
+      if (!platformAdmin || !['super_admin','billing','support'].includes(platformAdmin.role)) return res.sendStatus(403);
+      if (!adminClient) return res.status(503).json({ error: 'Supabase service role key is not configured.' });
+      const [{ data: tenants, error: tenantsError }, { data: subscriptions, error: subscriptionsError }] = await Promise.all([
+        adminClient.from('tenants').select('id,name,slug,status,created_at').order('created_at', { ascending: false }),
+        adminClient.from('subscriptions').select('tenant_id,plan_name,status,starts_at,ends_at,amount,currency,notes')
+      ]);
+      if (tenantsError) throw tenantsError;
+      if (subscriptionsError) throw subscriptionsError;
+      const byTenant = new Map((subscriptions || []).map((item) => [item.tenant_id, item]));
+      return res.json({ tenants: (tenants || []).map((tenant) => ({ ...tenant, subscription: byTenant.get(tenant.id) || null })) });
+    } catch (error) { next(error); }
+  });
+
+  // POAC Super Admin creates businesses; subscriptions are manual and remain controlled by POAC.
+  router.post('/platform/tenants', auth, async (req, res, next) => {
+    try {
+      const { data: platformAdmin, error: checkError } = await req.supabase.from('platform_admins')
+        .select('role').eq('user_id', req.user.id).maybeSingle();
+      if (checkError) throw checkError;
+      if (!platformAdmin || platformAdmin.role !== 'super_admin') return res.sendStatus(403);
+      if (!adminClient) return res.status(503).json({ error: 'Supabase service role key is not configured.' });
+      const { name, slug, owner_email, program_name } = req.body || {};
+      if (!name || String(name).trim().length < 2 || !/^[a-z0-9][a-z0-9-]{1,48}[a-z0-9]$/.test(String(slug || '').toLowerCase()) || !/^\S+@\S+\.\S+$/.test(String(owner_email || ''))) {
+        return res.status(400).json({ error: 'A business name, valid lowercase slug (3-50 characters) and owner email are required.' });
+      }
+      const invite = await adminClient.auth.admin.inviteUserByEmail(String(owner_email).trim());
+      if (invite.error) throw invite.error;
+      const ownerId = invite.data?.user?.id;
+      if (!ownerId) throw new Error('Supabase did not return the invited owner user.');
+      const { data: tenant, error: tenantError } = await req.supabase.rpc('platform_create_tenant', {
+        p_name: String(name).trim(), p_slug: String(slug).toLowerCase(), p_owner_user_id: ownerId, p_program_name: program_name || null
+      });
+      if (tenantError) throw tenantError;
+      return res.status(201).json({ tenant, owner_invited: true, subscription: 'trial' });
+    } catch (error) { next(error); }
+  });
+
+  router.get('/business/summary', auth, requireTenantRole('owner','manager','staff','cashier','analyst'), async (req, res, next) => {
+    try {
+      const [customers, memberships, branches, rewards] = await Promise.all([
+        req.supabase.from('customers').select('id', { count: 'exact', head: true }).eq('tenant_id', req.tenantId),
+        req.supabase.from('memberships').select('id,points_balance', { count: 'exact' }).eq('tenant_id', req.tenantId),
+        req.supabase.from('branches').select('id', { count: 'exact', head: true }).eq('tenant_id', req.tenantId),
+        req.supabase.from('rewards').select('id', { count: 'exact', head: true }).eq('tenant_id', req.tenantId)
+      ]);
+      for (const result of [customers,memberships,branches,rewards]) if (result.error) throw result.error;
+      const totalPoints = (memberships.data || []).reduce((sum, row) => sum + Number(row.points_balance || 0), 0);
+      return res.json({ customers: customers.count || 0, memberships: memberships.count || 0, branches: branches.count || 0, rewards: rewards.count || 0, outstandingPoints: totalPoints });
+    } catch (error) { next(error); }
+  });
+
+  router.get('/business/programs', auth, requireTenantRole('owner','manager','staff','cashier','analyst'), async (req, res, next) => {
+    try {
+      const { data, error } = await req.supabase.from('loyalty_programs').select('id,name,currency,points_per_unit,is_active').eq('tenant_id', req.tenantId).order('created_at');
+      if (error) throw error;
+      return res.json({ programs: data || [] });
+    } catch (error) { next(error); }
+  });
+
+  router.get('/business/memberships', auth, requireTenantRole('owner','manager','staff','cashier','analyst'), async (req, res, next) => {
+    try {
+      const { data, error } = await req.supabase.from('memberships')
+        .select('id,card_number,points_balance,stamps_balance,status,customer_id')
+        .eq('tenant_id', req.tenantId).order('created_at', { ascending: false }).limit(100);
+      if (error) throw error;
+      return res.json({ memberships: data || [] });
+    } catch (error) { next(error); }
+  });
+
+  router.post('/business/programs', auth, requireTenantRole('owner','manager'), async (req, res, next) => {
+    try {
+      const { name, currency, points_per_unit } = req.body || {};
+      if (!name || !Number.isFinite(Number(points_per_unit || 1)) || Number(points_per_unit || 1) <= 0) return res.status(400).json({ error: 'Program name and positive points_per_unit are required.' });
+      const { data, error } = await req.supabase.from('loyalty_programs').insert({ tenant_id: req.tenantId, name, currency: currency || 'EGP', points_per_unit: Number(points_per_unit || 1) }).select('*').single();
+      if (error) throw error;
+      return res.status(201).json({ program: data });
+    } catch (error) { next(error); }
+  });
+
+  router.get('/business/branding', auth, requireTenantRole('owner','manager'), async (req, res, next) => {
+    try {
+      const { data, error } = await req.supabase.from('tenants')
+        .select('id,name,logo_url,primary_color,accent_color,default_language')
+        .eq('id', req.tenantId).single();
+      if (error) throw error;
+      return res.json({ tenant: data });
+    } catch (error) { next(error); }
+  });
+
+  router.patch('/business/branding', auth, requireTenantRole('owner','manager'), async (req, res, next) => {
+    try {
+      if (!adminClient) return res.status(503).json({ error: 'Supabase service role key is not configured.' });
+      const { name, logo_url, primary_color, accent_color, default_language } = req.body || {};
+      const patch = {};
+      if (name !== undefined) {
+        if (String(name).trim().length < 2 || String(name).trim().length > 80) return res.status(400).json({ error: 'Business name must be between 2 and 80 characters.' });
+        patch.name = String(name).trim();
+      }
+      if (logo_url !== undefined) {
+        if (logo_url === null || logo_url === '') patch.logo_url = null;
+        else {
+          let parsed;
+          try { parsed = new URL(String(logo_url)); } catch { return res.status(400).json({ error: 'Logo URL is invalid.' }); }
+          if (parsed.protocol !== 'https:' || !config.walletAssetHosts?.includes(parsed.hostname.toLowerCase())) {
+            return res.status(400).json({ error: 'Logo must be HTTPS and hosted on APP_URL, SUPABASE_URL or a hostname listed in WALLET_ASSET_HOSTS.' });
+          }
+          patch.logo_url = parsed.toString();
+        }
+      }
+      for (const [key, value] of [['primary_color', primary_color], ['accent_color', accent_color]]) {
+        if (value !== undefined) {
+          if (!/^#[0-9a-f]{6}$/i.test(String(value))) return res.status(400).json({ error: `${key} must be a six-digit HEX color.` });
+          patch[key] = String(value);
+        }
+      }
+      if (default_language !== undefined) {
+        if (!['ar','en'].includes(default_language)) return res.status(400).json({ error: 'default_language must be ar or en.' });
+        patch.default_language = default_language;
+      }
+      if (!Object.keys(patch).length) return res.status(400).json({ error: 'No branding fields were supplied.' });
+      const { data: tenant, error } = await adminClient.from('tenants').update(patch)
+        .eq('id', req.tenantId).select('id,name,logo_url,primary_color,accent_color,default_language').single();
+      if (error) throw error;
+      await adminClient.from('audit_logs').insert({ tenant_id: req.tenantId, actor_user_id: req.user.id, action: 'business.branding_updated', entity_type: 'tenant', entity_id: req.tenantId, metadata: patch });
+      const sync = { googleClass: null, appleDevices: null };
+      if (googleReadiness(config).configured) {
+        try { sync.googleClass = await updateGoogleClass({ config, tenant }); }
+        catch (syncError) { sync.googleClass = { updated: false, error: syncError.message }; }
+      } else sync.googleClass = { updated: false, reason: 'Google Wallet credentials are not configured.' };
+      const { data: cards, error: cardsError } = await adminClient.from('wallet_cards')
+        .select('membership_id,google_object_id,apple_serial').eq('tenant_id', req.tenantId);
+      if (cardsError) throw cardsError;
+      const updatedAt = new Date().toISOString();
+      const { error: timestampError } = await adminClient.from('wallet_cards').update({ apple_updated_at: updatedAt }).eq('tenant_id', req.tenantId);
+      if (timestampError) throw timestampError;
+      if (apnsReadiness(config).configured) {
+        const notifications = await Promise.all((cards || []).map((card) => notifyAppleDevices({ config, adminClient, serialNumber: card.apple_serial }).catch((pushError) => ({ sent: 0, error: pushError.message }))));
+        sync.appleDevices = { registered: notifications.reduce((sum, item) => sum + Number(item.registered || 0), 0), sent: notifications.reduce((sum, item) => sum + Number(item.sent || 0), 0) };
+      } else sync.appleDevices = { sent: 0, reason: 'APNs credentials are not configured.' };
+      return res.json({ tenant, walletSync: sync });
+    } catch (error) { next(error); }
+  });
+
+  router.post('/business/branches', auth, requireTenantRole('owner','manager'), async (req, res, next) => {
+    try {
+      const { name, address, phone } = req.body || {};
+      if (!name) return res.status(400).json({ error: 'Branch name is required.' });
+      const { data, error } = await req.supabase.from('branches').insert({ tenant_id: req.tenantId, name, address: address || null, phone: phone || null }).select('*').single();
+      if (error) throw error;
+      return res.status(201).json({ branch: data });
+    } catch (error) { next(error); }
+  });
+
+  router.post('/business/rewards', auth, requireTenantRole('owner','manager'), async (req, res, next) => {
+    try {
+      const { title, description, points_cost, quantity_limit } = req.body || {};
+      if (!title || !Number.isInteger(Number(points_cost)) || Number(points_cost) <= 0 || (quantity_limit != null && (!Number.isInteger(Number(quantity_limit)) || Number(quantity_limit) < 0))) return res.status(400).json({ error: 'title, positive points_cost and an optional non-negative integer quantity_limit are required.' });
+      const { data, error } = await req.supabase.from('rewards').insert({ tenant_id: req.tenantId, title, description: description || null, points_cost: Number(points_cost), quantity_limit: quantity_limit == null ? null : Number(quantity_limit) }).select('*').single();
+      if (error) throw error;
+      return res.status(201).json({ reward: data });
+    } catch (error) { next(error); }
+  });
+
+  router.post('/business/customers', auth, requireTenantRole('owner','manager','staff','cashier'), async (req, res, next) => {
+    try {
+      const { full_name, phone, email, program_id } = req.body || {};
+      if (!full_name || !phone || !program_id) return res.status(400).json({ error: 'full_name, phone and program_id are required.' });
+      const { data, error } = await req.supabase.rpc('create_customer_membership', {
+        p_tenant_id: req.tenantId,
+        p_program_id: program_id,
+        p_full_name: full_name,
+        p_phone: phone,
+        p_email: email || null
+      });
+      if (error) throw error;
+      return res.status(201).json(data);
+    } catch (error) { next(error); }
+  });
+
+  router.get('/business/team', auth, requireTenantRole('owner','manager'), async (req, res, next) => {
+    try {
+      if (!adminClient) return res.status(503).json({ error: 'Supabase service role key is not configured.' });
+      const { data, error } = await adminClient.from('tenant_members')
+        .select('user_id,role,status,created_at').eq('tenant_id', req.tenantId).order('created_at');
+      if (error) throw error;
+      const members = await Promise.all((data || []).map(async (member) => {
+        const { data: authUser } = await adminClient.auth.admin.getUserById(member.user_id);
+        return { ...member, email: authUser?.user?.email || null };
+      }));
+      return res.json({ members });
+    } catch (error) { next(error); }
+  });
+
+  router.post('/business/team', auth, requireTenantRole('owner','manager'), async (req, res, next) => {
+    try {
+      if (!adminClient) return res.status(503).json({ error: 'Supabase service role key is not configured.' });
+      const { email, role } = req.body || {};
+      const allowedForOwner = ['manager','staff','cashier','marketer','analyst'];
+      const allowedForManager = ['staff','cashier','marketer','analyst'];
+      const allowed = req.tenantRole === 'owner' ? allowedForOwner : allowedForManager;
+      if (!email || !/^\S+@\S+\.\S+$/.test(email) || !allowed.includes(role)) {
+        return res.status(400).json({ error: 'A valid email and an allowed non-owner team role are required.' });
+      }
+      const invite = await adminClient.auth.admin.inviteUserByEmail(email);
+      if (invite.error) throw invite.error;
+      const userId = invite.data?.user?.id;
+      if (!userId) throw new Error('Supabase did not return the invited team member.');
+      const { data, error } = await adminClient.from('tenant_members').upsert({
+        tenant_id: req.tenantId, user_id: userId, role, status: 'active'
+      }, { onConflict: 'tenant_id,user_id' }).select('user_id,role,status,created_at').single();
+      if (error) throw error;
+      await adminClient.from('audit_logs').insert({
+        tenant_id: req.tenantId, actor_user_id: req.user.id, action: 'team.member_invited',
+        entity_type: 'tenant_member', entity_id: userId, metadata: { role, email }
+      });
+      return res.status(201).json({ member: data, invitationSent: true });
+    } catch (error) { next(error); }
+  });
+
+  router.patch('/business/team/:userId', auth, requireTenantRole('owner','manager'), async (req, res, next) => {
+    try {
+      if (!adminClient) return res.status(503).json({ error: 'Supabase service role key is not configured.' });
+      const { status } = req.body || {};
+      if (!['active','suspended'].includes(status)) return res.status(400).json({ error: 'status must be active or suspended.' });
+      const { data: target, error: targetError } = await adminClient.from('tenant_members')
+        .select('user_id,role').eq('tenant_id', req.tenantId).eq('user_id', req.params.userId).maybeSingle();
+      if (targetError) throw targetError;
+      if (!target || target.role === 'owner' || target.user_id === req.user.id) return res.status(403).json({ error: 'This team member cannot be changed by this action.' });
+      if (req.tenantRole === 'manager' && target.role === 'manager') return res.sendStatus(403);
+      const { data, error } = await adminClient.from('tenant_members')
+        .update({ status }).eq('tenant_id', req.tenantId).eq('user_id', req.params.userId)
+        .select('user_id,role,status').single();
+      if (error) throw error;
+      await adminClient.from('audit_logs').insert({
+        tenant_id: req.tenantId, actor_user_id: req.user.id, action: `team.member_${status}`,
+        entity_type: 'tenant_member', entity_id: target.user_id
+      });
+      return res.json({ member: data });
+    } catch (error) { next(error); }
+  });
+
+  router.post('/staff/lookup-qr', auth, requireTenantRole('owner','manager','staff','cashier'), async (req, res, next) => {
+    try {
+      const token = String(req.body?.qr_token || '').trim();
+      if (token.length < 24 || token.length > 256) return res.status(400).json({ error: 'QR token is invalid.' });
+      const { data: membership, error } = await req.supabase.from('memberships')
+        .select('id,tenant_id,customer_id,card_number,points_balance,status')
+        .eq('tenant_id', req.tenantId).eq('qr_token', token).maybeSingle();
+      if (error) throw error;
+      if (!membership) return res.status(404).json({ error: 'No membership matched this QR code in the selected business.' });
+      const { data: customer, error: customerError } = await req.supabase.from('customers')
+        .select('full_name,phone').eq('tenant_id', req.tenantId).eq('id', membership.customer_id).maybeSingle();
+      if (customerError) throw customerError;
+      return res.json({ membership: { ...membership, customer } });
+    } catch (error) { next(error); }
+  });
+
+  async function assertMembershipAccess(req, membershipId) {
+    const { data, error } = await req.supabase.from('memberships').select('id,tenant_id,customer_id')
+      .eq('id', membershipId).maybeSingle();
+    if (error) throw error;
+    if (!data) {
+      const missing = new Error('Membership not found or access denied.');
+      missing.status = 404;
+      throw missing;
+    }
+    return data;
+  }
+
+  router.get('/wallet/:membershipId/google-link', auth, async (req, res, next) => {
+    try {
+      await assertMembershipAccess(req, req.params.membershipId);
+      if (!adminClient) return res.status(503).json({ error: 'Supabase service role key is not configured.' });
+      const context = await loadMembershipContext(adminClient, req.params.membershipId);
+      const walletCard = await getOrCreateWalletCard({ config, adminClient, tenant: context.tenant, membership: context.membership });
+      const result = await createOrUpdateGooglePass({ config, ...context, walletCard });
+      await updateWalletCard({ adminClient, walletCard, patch: { google_class_id: result.classId, google_object_id: result.objectId } });
+      return res.json({ provider: 'google', saveUrl: result.saveUrl, classId: result.classId, objectId: result.objectId });
+    } catch (error) { next(error); }
+  });
+
+  router.get('/wallet/:membershipId/apple-pass', auth, async (req, res, next) => {
+    try {
+      await assertMembershipAccess(req, req.params.membershipId);
+      if (!adminClient) return res.status(503).json({ error: 'Supabase service role key is not configured.' });
+      const context = await loadMembershipContext(adminClient, req.params.membershipId);
+      const walletCard = await getOrCreateWalletCard({ config, adminClient, tenant: context.tenant, membership: context.membership });
+      const buffer = await createApplePass({ config, ...context, walletCard });
+      res.set({ 'Content-Type': 'application/vnd.apple.pkpass', 'Content-Disposition': `attachment; filename="${walletCard.apple_serial}.pkpass"` });
+      return res.send(buffer);
+    } catch (error) { next(error); }
+  });
+
+  async function syncWallets(membershipId) {
+    if (!adminClient) return { skipped: true, reason: 'Supabase admin client unavailable' };
+    const context = await loadMembershipContext(adminClient, membershipId);
+    const { data: walletCard, error } = await adminClient.from('wallet_cards').select('*').eq('membership_id', membershipId).maybeSingle();
+    if (error) throw error;
+    if (!walletCard) return { noCardIssued: true };
+    const results = {};
+    if (walletCard.google_object_id && googleReadiness(config).configured) {
+      try { results.google = await updateGooglePass({ config, ...context }); }
+      catch (error) { results.google = { updated: false, error: error.message }; }
+    }
+    const updatedAt = new Date().toISOString();
+    const { error: updateError } = await adminClient.from('wallet_cards').update({ apple_updated_at: updatedAt }).eq('id', walletCard.id);
+    if (updateError) throw updateError;
+    if (apnsReadiness(config).configured) {
+      try { results.apple = await notifyAppleDevices({ config, adminClient, serialNumber: walletCard.apple_serial }); }
+      catch (error) { results.apple = { sent: false, error: error.message }; }
+    } else {
+      results.apple = { sent: false, reason: 'APNs credentials are not configured.' };
+    }
+    return results;
+  }
+
+  router.post('/staff/record-sale', auth, requireTenantRole('owner','manager','staff','cashier'), async (req, res, next) => {
+    try {
+      const { membership_id, amount, sale_reference, idempotency_key, branch_id } = req.body || {};
+      if (!membership_id || !Number.isFinite(Number(amount)) || Number(amount) <= 0 || !idempotency_key) {
+        return res.status(400).json({ error: 'membership_id, positive amount and idempotency_key are required.' });
+      }
+      const { data, error } = await req.supabase.rpc('record_sale_and_award_points', {
+        p_membership_id: membership_id,
+        p_amount: Number(amount),
+        p_sale_reference: sale_reference || null,
+        p_idempotency_key: idempotency_key,
+        p_branch_id: branch_id || null
+      });
+      if (error) throw error;
+      let walletSync = null;
+      try { walletSync = await syncWallets(membership_id); }
+      catch (syncError) { walletSync = { error: syncError.message, saleWasSaved: true }; }
+      return res.json({ result: data, walletSync });
+    } catch (error) { next(error); }
+  });
+
+  router.post('/staff/award-points', auth, requireTenantRole('owner','manager','staff','cashier'), async (req, res, next) => {
+    try {
+      const { membership_id, points, reason, idempotency_key, branch_id } = req.body || {};
+      if (!membership_id || !Number.isInteger(Number(points)) || Number(points) <= 0 || !idempotency_key) {
+        return res.status(400).json({ error: 'membership_id, positive integer points and idempotency_key are required.' });
+      }
+      const { data, error } = await req.supabase.rpc('award_points', {
+        p_membership_id: membership_id,
+        p_points: Number(points),
+        p_reason: reason || 'Purchase points',
+        p_idempotency_key: idempotency_key,
+        p_branch_id: branch_id || null
+      });
+      if (error) throw error;
+      let walletSync = null;
+      try { walletSync = await syncWallets(membership_id); }
+      catch (syncError) { walletSync = { error: syncError.message, ledgerWasSaved: true }; }
+      return res.json({ result: data, walletSync });
+    } catch (error) { next(error); }
+  });
+
+  router.post('/staff/redeem-reward', auth, requireTenantRole('owner','manager','staff','cashier'), async (req, res, next) => {
+    try {
+      const { membership_id, reward_id, idempotency_key, branch_id } = req.body || {};
+      if (!membership_id || !reward_id || !idempotency_key) return res.status(400).json({ error: 'membership_id, reward_id and idempotency_key are required.' });
+      const { data, error } = await req.supabase.rpc('redeem_reward', {
+        p_membership_id: membership_id,
+        p_reward_id: reward_id,
+        p_idempotency_key: idempotency_key,
+        p_branch_id: branch_id || null
+      });
+      if (error) throw error;
+      let walletSync = null;
+      try { walletSync = await syncWallets(membership_id); }
+      catch (syncError) { walletSync = { error: syncError.message, redemptionWasSaved: true }; }
+      return res.json({ result: data, walletSync });
+    } catch (error) { next(error); }
+  });
+
+  router.post('/customer/claim-memberships', auth, async (req, res, next) => {
+    try {
+      const { data, error } = await req.supabase.rpc('claim_customer_memberships');
+      if (error) throw error;
+      return res.json({ linkedMemberships: Number(data || 0) });
+    } catch (error) { next(error); }
+  });
+
+  router.patch('/platform/tenants/:tenantId', auth, async (req, res, next) => {
+    try {
+      const { data: platformAdmin, error: checkError } = await req.supabase.from('platform_admins')
+        .select('role').eq('user_id', req.user.id).maybeSingle();
+      if (checkError) throw checkError;
+      if (!platformAdmin || platformAdmin.role !== 'super_admin') return res.sendStatus(403);
+      if (!adminClient) return res.status(503).json({ error: 'Supabase service role key is not configured.' });
+      const { status } = req.body || {};
+      if (!['active','suspended','archived'].includes(status)) return res.status(400).json({ error: 'status must be active, suspended or archived.' });
+      const { data, error } = await adminClient.from('tenants').update({ status }).eq('id', req.params.tenantId).select('id,name,slug,status').single();
+      if (error) throw error;
+      return res.json({ tenant: data });
+    } catch (error) { next(error); }
+  });
+
+  router.patch('/platform/subscriptions/:tenantId', auth, async (req, res, next) => {
+    try {
+      const { data: platformAdmin, error: checkError } = await req.supabase.from('platform_admins')
+        .select('role').eq('user_id', req.user.id).maybeSingle();
+      if (checkError) throw checkError;
+      if (!platformAdmin || !['super_admin','billing'].includes(platformAdmin.role)) return res.sendStatus(403);
+      if (!adminClient) return res.status(503).json({ error: 'Supabase service role key is not configured.' });
+      const allowed = ['trial','active','past_due','suspended','cancelled'];
+      const { status, plan_name, ends_at, amount, notes } = req.body || {};
+      if (status && !allowed.includes(status)) return res.status(400).json({ error: 'Invalid subscription status.' });
+      const patch = { updated_by: req.user.id, updated_at: new Date().toISOString() };
+      for (const key of ['status','plan_name','ends_at','amount','notes']) if (req.body?.[key] !== undefined) patch[key] = req.body[key];
+      const { data, error } = await adminClient.from('subscriptions').update(patch).eq('tenant_id', req.params.tenantId).select('*').single();
+      if (error) throw error;
+      return res.json({ subscription: data });
+    } catch (error) { next(error); }
+  });
+
+  router.get('/customer/memberships', auth, async (req, res, next) => {
+    try {
+      const { data, error } = await req.supabase.from('memberships')
+        .select('id,tenant_id,customer_id,card_number,points_balance,stamps_balance,status,tenants(name,slug,logo_url,primary_color,accent_color)');
+      if (error) throw error;
+      return res.json({ memberships: data || [] });
+    } catch (error) { next(error); }
+  });
+
+  return router;
+}
+
+module.exports = { makeApiRouter };

@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#173f35"><title>POAC WALLET</title>
+  <style>
+    :root{--green:#173f35;--gold:#c9a65b;--paper:#f4f2eb;--ink:#18241f;--muted:#64736c;--line:#dfe4dd;--white:#fff}
+    *{box-sizing:border-box}body{margin:0;background:var(--paper);color:var(--ink);font-family:Tahoma,Arial,sans-serif}
+    header{background:var(--green);color:#fff;padding:22px max(18px,calc((100vw - 1120px)/2));display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap}
+    .brand{font-size:25px;font-weight:800;letter-spacing:.5px}.brand span{color:var(--gold)}header small{color:#d8e3dd}
+    main{max-width:1120px;margin:28px auto;padding:0 16px}.panel{background:var(--white);border:1px solid var(--line);border-radius:18px;padding:20px;margin-bottom:16px;box-shadow:0 8px 24px #193a2810}
+    h1,h2,h3{margin:0 0 12px}h1{font-size:25px}h2{font-size:19px}.muted{color:var(--muted);font-size:13px;line-height:1.8}
+    .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:14px}.metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px}.metric{padding:15px;background:#f4f7f2;border:1px solid var(--line);border-radius:13px}.metric b{font-size:25px;display:block;color:var(--green)}
+    label{display:block;font-size:13px;margin:10px 0 6px;color:#3d5148}input,select{width:100%;padding:12px;border:1px solid #cbd5ce;border-radius:10px;background:white;font:inherit}button,.linkbtn{border:0;border-radius:10px;padding:11px 15px;background:var(--green);color:#fff;font:inherit;font-weight:700;cursor:pointer;text-decoration:none;display:inline-block;margin-top:10px}button.secondary,.linkbtn.secondary{background:#e8efe9;color:var(--green);border:1px solid #cbd9ce}button.gold{background:var(--gold);color:#1d261f}
+    .row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}.row>*{flex:1}.hidden{display:none!important}.status{padding:10px 12px;border-radius:10px;background:#f4f7f2;color:var(--green);font-size:13px;white-space:pre-wrap}.error{background:#fff0ec;color:#8b2c18}.items{display:grid;gap:10px}.item{border:1px solid var(--line);border-radius:12px;padding:12px;display:flex;justify-content:space-between;gap:12px;align-items:center}.item b{display:block}.item small{color:var(--muted)}.tag{font-size:11px;padding:4px 8px;border-radius:20px;background:#f3ead4;color:#775c20}
+    @media(max-width:600px){main{margin-top:16px}.panel{padding:15px}header{padding:18px}.brand{font-size:21px}}
+  </style>
+</head>
+<body>
+<header><div><div class="brand">POAC <span>WALLET</span></div><small>منصة برامج الولاء والمحافظ الرقمية</small></div><div id="headerUser" class="muted"></div></header>
+<main>
+  <section id="loginPanel" class="panel">
+    <h1>تسجيل الدخول</h1><p class="muted">استخدم حساب Supabase المضاف إلى POAC WALLET.</p>
+    <div class="grid"><div><label>البريد الإلكتروني</label><input id="email" type="email" autocomplete="username"></div><div><label>كلمة المرور</label><input id="password" type="password" autocomplete="current-password"></div></div>
+    <button id="loginBtn">دخول بالبريد</button>
+    <div class="panel" style="background:#f8faf7;margin-top:16px"><h2>دخول العميل برقم الهاتف</h2><p class="muted">يتطلب تفعيل Phone OTP في إعدادات Supabase ورسائل SMS. لا يمكن ربط العضوية إلا بعد التحقق من الرقم.</p><div class="grid"><div><label>رقم الهاتف بصيغة دولية</label><input id="phoneLogin" placeholder="+201xxxxxxxxx"></div><div><label>رمز التحقق</label><input id="phoneOtp" inputmode="numeric" autocomplete="one-time-code"></div></div><div class="row"><button id="sendOtpBtn" class="secondary">إرسال رمز التحقق</button><button id="verifyOtpBtn">تحقق ودخول</button></div></div>
+    <div id="loginStatus" class="status hidden"></div>
+  </section>
+  <section id="appPanel" class="hidden">
+    <div class="panel row"><div><h1>لوحة POAC WALLET</h1><div id="userSummary" class="muted"></div></div><div style="text-align:left"><button id="logoutBtn" class="secondary">تسجيل الخروج</button></div></div>
+    <section id="platformPanel" class="panel hidden"><h2>إدارة شركات POAC</h2><div class="grid"><div><label>اسم الشركة</label><input id="tenantName"></div><div><label>الرابط المختصر (Slug)</label><input id="tenantSlug" placeholder="dinas-corner"></div><div><label>بريد مالك الشركة</label><input id="ownerEmail" type="email"></div></div><button id="createTenantBtn" class="gold">إنشاء الشركة ودعوة المالك</button><div class="row" style="margin-top:14px"><h3>الشركات والاشتراكات اليدوية</h3><button id="refreshTenantsBtn" class="secondary">تحديث القائمة</button></div><div id="platformTenants" class="items"></div></section>
+    <section class="panel"><div class="row"><div><h2>الشركات المتاحة</h2><select id="tenantSelect"><option value="">اختر شركة</option></select></div><div><h2>حالة ربط المحافظ</h2><div id="walletStatus" class="status">جارٍ الفحص...</div></div></div></section>
+    <section id="businessPanel" class="hidden">
+      <div class="panel"><h2>ملخص النشاط</h2><div id="metrics" class="metrics"></div></div>
+      <div id="brandingPanel" class="panel hidden"><h2>هوية بطاقة الولاء</h2><p class="muted">تظهر هذه البيانات على بطاقات Google وApple. يجب أن يكون الشعار PNG على HTTPS ومن نطاق مسموح به في WALLET_ASSET_HOSTS.</p><div class="grid"><div><label>اسم النشاط الظاهر</label><input id="brandingName" maxlength="80"></div><div><label>رابط الشعار PNG</label><input id="brandingLogo" type="url" placeholder="https://example.com/logo.png"></div><div><label>اللون الأساسي</label><input id="brandingPrimary" type="text" value="#173F35" placeholder="#173F35"></div><div><label>اللون المميز</label><input id="brandingAccent" type="text" value="#C9A65B" placeholder="#C9A65B"></div><div><label>لغة البطاقة الافتراضية</label><select id="brandingLanguage"><option value="ar">العربية</option><option value="en">English</option></select></div></div><button id="saveBrandingBtn">حفظ الهوية ومزامنة البطاقات</button><div id="brandingStatus" class="status hidden"></div></div>
+      <div id="teamPanel" class="panel hidden"><h2>فريق العمل والصلاحيات</h2><p class="muted">المالك والمدير فقط يمكنهما دعوة المستخدمين. لا يمكن إنشاء مالك آخر من هنا.</p><div class="grid"><div><label>البريد الإلكتروني للموظف</label><input id="teamEmail" type="email"></div><div><label>الصلاحية</label><select id="teamRole"><option value="staff">موظف</option><option value="cashier">كاشير</option><option value="marketer">تسويق</option><option value="analyst">تقارير</option><option value="manager">مدير</option></select></div></div><button id="inviteTeamBtn">دعوة عضو فريق</button><div id="teamStatus" class="status hidden"></div><div id="teamMembers" class="items"></div></div>
+      <div class="panel"><h2>مسح كارت العميل QR</h2><p class="muted">امسح QR الظاهر على كارت العميل في Google أو Apple Wallet أو الصق قيمة QR يدوياً.</p><div class="grid"><div><label>رمز QR</label><input id="qrTokenInput" autocomplete="off"></div><div><label>الكاميرا</label><button id="startScanBtn" class="secondary">تشغيل كاميرا المسح</button></div></div><video id="qrVideo" class="hidden" playsinline style="width:100%;max-width:420px;border-radius:12px;margin-top:12px;background:#111"></video><button id="lookupQrBtn">البحث عن العضوية</button><div id="scanStatus" class="status hidden"></div></div>
+      <div class="grid">
+        <div class="panel"><h2>إضافة عميل وعضوية</h2><label>اسم العميل</label><input id="customerName"><label>رقم الهاتف</label><input id="customerPhone"><label>برنامج الولاء</label><select id="programSelect"></select><button id="addCustomerBtn">إنشاء عضوية</button><div id="newMembership" class="status hidden"></div></div>
+        <div class="panel"><h2>إضافة نقاط</h2><label>رقم العضوية (Membership ID)</label><input id="awardMembership"><label>عدد النقاط</label><input id="awardPoints" type="number" min="1" value="10"><label>السبب</label><input id="awardReason" value="عملية شراء"><button id="awardBtn">إضافة النقاط وتحديث المحافظ</button></div>
+        <div class="panel"><h2>تسجيل عملية بيع</h2><label>رقم العضوية</label><input id="saleMembership"><label>قيمة الفاتورة بالجنيه</label><input id="saleAmount" type="number" min="0.01" step="0.01"><label>رقم الفاتورة (اختياري)</label><input id="saleReference"><button id="recordSaleBtn" class="gold">تسجيل البيع واحتساب النقاط</button><div id="saleStatus" class="status hidden"></div></div>
+        <div class="panel"><h2>إدارة الفروع</h2><label>اسم الفرع</label><input id="branchName"><label>العنوان</label><input id="branchAddress"><button id="addBranchBtn">إضافة الفرع</button><div id="branchStatus" class="status hidden"></div></div>
+        <div class="panel"><h2>إضافة مكافأة</h2><label>اسم المكافأة</label><input id="rewardTitle"><label>تكلفة النقاط</label><input id="rewardCost" type="number" min="1"><button id="addRewardBtn">حفظ المكافأة</button><label>رقم المكافأة للصرف</label><input id="rewardId"><label>رقم العضوية</label><input id="redeemMembership"><button id="redeemBtn" class="secondary">صرف المكافأة</button><div id="rewardStatus" class="status hidden"></div></div>
+      </div>
+      <div class="panel"><h2>آخر العضويات</h2><div id="memberships" class="items"></div></div>
+    </section>
+    <section class="panel"><h2>بطاقات العميل</h2><p class="muted">الحسابات التي تملك عضوية في شركة ستظهر بطاقاتها هنا، بعد تسجيل الدخول بحساب العميل نفسه.</p><div id="customerMemberships" class="items"></div></section>
+    <div id="appStatus" class="status hidden"></div>
+  </section>
+</main>
+<script type="module" src="/app.mjs"></script>
+</body></html>
