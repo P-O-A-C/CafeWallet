@@ -20,9 +20,9 @@ function makeApiRouter({ config, adminClient }) {
   router.get('/me', auth, async (req, res, next) => {
     try {
       const [{ data: profile, error: profileError }, { data: memberships, error: membersError }, { data: platformAdmin }] = await Promise.all([
-        req.supabase.from('profiles').select('*').eq('user_id', req.user.id).maybeSingle(),
-        req.supabase.from('tenant_members').select('tenant_id,role,status,tenants(name,slug,status)').eq('user_id', req.user.id),
-        req.supabase.from('platform_admins').select('role').eq('user_id', req.user.id).maybeSingle()
+        req.supabase.from('poac_wallet_profiles').select('*').eq('user_id', req.user.id).maybeSingle(),
+        req.supabase.from('poac_wallet_tenant_members').select('tenant_id,role,status,poac_wallet_tenants(name,slug,status)').eq('user_id', req.user.id),
+        req.supabase.from('poac_wallet_platform_admins').select('role').eq('user_id', req.user.id).maybeSingle()
       ]);
       if (profileError) throw profileError;
       if (membersError) throw membersError;
@@ -32,14 +32,14 @@ function makeApiRouter({ config, adminClient }) {
 
   router.get('/platform/tenants', auth, async (req, res, next) => {
     try {
-      const { data: platformAdmin, error: checkError } = await req.supabase.from('platform_admins')
+      const { data: platformAdmin, error: checkError } = await req.supabase.from('poac_wallet_platform_admins')
         .select('role').eq('user_id', req.user.id).maybeSingle();
       if (checkError) throw checkError;
       if (!platformAdmin || !['super_admin','billing','support'].includes(platformAdmin.role)) return res.sendStatus(403);
       if (!adminClient) return res.status(503).json({ error: 'Supabase service role key is not configured.' });
       const [{ data: tenants, error: tenantsError }, { data: subscriptions, error: subscriptionsError }] = await Promise.all([
-        adminClient.from('tenants').select('id,name,slug,status,created_at').order('created_at', { ascending: false }),
-        adminClient.from('subscriptions').select('tenant_id,plan_name,status,starts_at,ends_at,amount,currency,notes')
+        adminClient.from('poac_wallet_tenants').select('id,name,slug,status,created_at').order('created_at', { ascending: false }),
+        adminClient.from('poac_wallet_subscriptions').select('tenant_id,plan_name,status,starts_at,ends_at,amount,currency,notes')
       ]);
       if (tenantsError) throw tenantsError;
       if (subscriptionsError) throw subscriptionsError;
@@ -51,7 +51,7 @@ function makeApiRouter({ config, adminClient }) {
   // POAC Super Admin creates businesses; subscriptions are manual and remain controlled by POAC.
   router.post('/platform/tenants', auth, async (req, res, next) => {
     try {
-      const { data: platformAdmin, error: checkError } = await req.supabase.from('platform_admins')
+      const { data: platformAdmin, error: checkError } = await req.supabase.from('poac_wallet_platform_admins')
         .select('role').eq('user_id', req.user.id).maybeSingle();
       if (checkError) throw checkError;
       if (!platformAdmin || platformAdmin.role !== 'super_admin') return res.sendStatus(403);
@@ -64,7 +64,7 @@ function makeApiRouter({ config, adminClient }) {
       if (invite.error) throw invite.error;
       const ownerId = invite.data?.user?.id;
       if (!ownerId) throw new Error('Supabase did not return the invited owner user.');
-      const { data: tenant, error: tenantError } = await req.supabase.rpc('platform_create_tenant', {
+      const { data: tenant, error: tenantError } = await req.supabase.rpc('poac_wallet_platform_create_tenant', {
         p_name: String(name).trim(), p_slug: String(slug).toLowerCase(), p_owner_user_id: ownerId, p_program_name: program_name || null
       });
       if (tenantError) throw tenantError;
@@ -75,20 +75,21 @@ function makeApiRouter({ config, adminClient }) {
   router.get('/business/summary', auth, requireTenantRole('owner','manager','staff','cashier','analyst'), async (req, res, next) => {
     try {
       const [customers, memberships, branches, rewards] = await Promise.all([
-        req.supabase.from('customers').select('id', { count: 'exact', head: true }).eq('tenant_id', req.tenantId),
-        req.supabase.from('memberships').select('id,points_balance', { count: 'exact' }).eq('tenant_id', req.tenantId),
-        req.supabase.from('branches').select('id', { count: 'exact', head: true }).eq('tenant_id', req.tenantId),
-        req.supabase.from('rewards').select('id', { count: 'exact', head: true }).eq('tenant_id', req.tenantId)
+        req.supabase.from('poac_wallet_customers').select('id', { count: 'exact', head: true }).eq('tenant_id', req.tenantId),
+        req.supabase.from('poac_wallet_memberships').select('id,points_balance,stamps_balance', { count: 'exact' }).eq('tenant_id', req.tenantId),
+        req.supabase.from('poac_wallet_branches').select('id', { count: 'exact', head: true }).eq('tenant_id', req.tenantId),
+        req.supabase.from('poac_wallet_rewards').select('id', { count: 'exact', head: true }).eq('tenant_id', req.tenantId)
       ]);
       for (const result of [customers,memberships,branches,rewards]) if (result.error) throw result.error;
       const totalPoints = (memberships.data || []).reduce((sum, row) => sum + Number(row.points_balance || 0), 0);
-      return res.json({ customers: customers.count || 0, memberships: memberships.count || 0, branches: branches.count || 0, rewards: rewards.count || 0, outstandingPoints: totalPoints });
+      const totalStamps = (memberships.data || []).reduce((sum, row) => sum + Number(row.stamps_balance || 0), 0);
+      return res.json({ customers: customers.count || 0, memberships: memberships.count || 0, branches: branches.count || 0, rewards: rewards.count || 0, outstandingPoints: totalPoints, outstandingStamps: totalStamps });
     } catch (error) { next(error); }
   });
 
   router.get('/business/programs', auth, requireTenantRole('owner','manager','staff','cashier','analyst'), async (req, res, next) => {
     try {
-      const { data, error } = await req.supabase.from('loyalty_programs').select('id,name,currency,points_per_unit,is_active').eq('tenant_id', req.tenantId).order('created_at');
+      const { data, error } = await req.supabase.from('poac_wallet_loyalty_programs').select('id,name,currency,points_per_unit,earn_mode,stamps_per_visit,max_stamps_per_card,is_active').eq('tenant_id', req.tenantId).order('created_at');
       if (error) throw error;
       return res.json({ programs: data || [] });
     } catch (error) { next(error); }
@@ -96,8 +97,8 @@ function makeApiRouter({ config, adminClient }) {
 
   router.get('/business/memberships', auth, requireTenantRole('owner','manager','staff','cashier','analyst'), async (req, res, next) => {
     try {
-      const { data, error } = await req.supabase.from('memberships')
-        .select('id,card_number,points_balance,stamps_balance,status,customer_id')
+      const { data, error } = await req.supabase.from('poac_wallet_memberships')
+        .select('id,card_number,points_balance,stamps_balance,status,customer_id,program_id,poac_wallet_loyalty_programs(earn_mode,stamps_per_visit,max_stamps_per_card)')
         .eq('tenant_id', req.tenantId).order('created_at', { ascending: false }).limit(100);
       if (error) throw error;
       return res.json({ memberships: data || [] });
@@ -108,7 +109,7 @@ function makeApiRouter({ config, adminClient }) {
     try {
       const { name, currency, points_per_unit } = req.body || {};
       if (!name || !Number.isFinite(Number(points_per_unit || 1)) || Number(points_per_unit || 1) <= 0) return res.status(400).json({ error: 'Program name and positive points_per_unit are required.' });
-      const { data, error } = await req.supabase.from('loyalty_programs').insert({ tenant_id: req.tenantId, name, currency: currency || 'EGP', points_per_unit: Number(points_per_unit || 1) }).select('*').single();
+      const { data, error } = await req.supabase.from('poac_wallet_loyalty_programs').insert({ tenant_id: req.tenantId, name, currency: currency || 'EGP', points_per_unit: Number(points_per_unit || 1) }).select('*').single();
       if (error) throw error;
       return res.status(201).json({ program: data });
     } catch (error) { next(error); }
@@ -116,7 +117,7 @@ function makeApiRouter({ config, adminClient }) {
 
   router.get('/business/branding', auth, requireTenantRole('owner','manager'), async (req, res, next) => {
     try {
-      const { data, error } = await req.supabase.from('tenants')
+      const { data, error } = await req.supabase.from('poac_wallet_tenants')
         .select('id,name,logo_url,primary_color,accent_color,default_language')
         .eq('id', req.tenantId).single();
       if (error) throw error;
@@ -155,20 +156,20 @@ function makeApiRouter({ config, adminClient }) {
         patch.default_language = default_language;
       }
       if (!Object.keys(patch).length) return res.status(400).json({ error: 'No branding fields were supplied.' });
-      const { data: tenant, error } = await adminClient.from('tenants').update(patch)
+      const { data: tenant, error } = await adminClient.from('poac_wallet_tenants').update(patch)
         .eq('id', req.tenantId).select('id,name,logo_url,primary_color,accent_color,default_language').single();
       if (error) throw error;
-      await adminClient.from('audit_logs').insert({ tenant_id: req.tenantId, actor_user_id: req.user.id, action: 'business.branding_updated', entity_type: 'tenant', entity_id: req.tenantId, metadata: patch });
+      await adminClient.from('poac_wallet_audit_logs').insert({ tenant_id: req.tenantId, actor_user_id: req.user.id, action: 'business.branding_updated', entity_type: 'tenant', entity_id: req.tenantId, metadata: patch });
       const sync = { googleClass: null, appleDevices: null };
       if (googleReadiness(config).configured) {
         try { sync.googleClass = await updateGoogleClass({ config, tenant }); }
         catch (syncError) { sync.googleClass = { updated: false, error: syncError.message }; }
       } else sync.googleClass = { updated: false, reason: 'Google Wallet credentials are not configured.' };
-      const { data: cards, error: cardsError } = await adminClient.from('wallet_cards')
+      const { data: cards, error: cardsError } = await adminClient.from('poac_wallet_cards')
         .select('membership_id,google_object_id,apple_serial').eq('tenant_id', req.tenantId);
       if (cardsError) throw cardsError;
       const updatedAt = new Date().toISOString();
-      const { error: timestampError } = await adminClient.from('wallet_cards').update({ apple_updated_at: updatedAt }).eq('tenant_id', req.tenantId);
+      const { error: timestampError } = await adminClient.from('poac_wallet_cards').update({ apple_updated_at: updatedAt }).eq('tenant_id', req.tenantId);
       if (timestampError) throw timestampError;
       if (apnsReadiness(config).configured) {
         const notifications = await Promise.all((cards || []).map((card) => notifyAppleDevices({ config, adminClient, serialNumber: card.apple_serial }).catch((pushError) => ({ sent: 0, error: pushError.message }))));
@@ -178,11 +179,21 @@ function makeApiRouter({ config, adminClient }) {
     } catch (error) { next(error); }
   });
 
+  router.get('/business/branches', auth, requireTenantRole('owner','manager','staff','cashier','analyst'), async (req, res, next) => {
+    try {
+      const { data, error } = await req.supabase.from('poac_wallet_branches')
+        .select('id,name,address,is_active').eq('tenant_id', req.tenantId)
+        .eq('is_active', true).order('name');
+      if (error) throw error;
+      return res.json({ branches: data || [] });
+    } catch (error) { next(error); }
+  });
+
   router.post('/business/branches', auth, requireTenantRole('owner','manager'), async (req, res, next) => {
     try {
       const { name, address, phone } = req.body || {};
       if (!name) return res.status(400).json({ error: 'Branch name is required.' });
-      const { data, error } = await req.supabase.from('branches').insert({ tenant_id: req.tenantId, name, address: address || null, phone: phone || null }).select('*').single();
+      const { data, error } = await req.supabase.from('poac_wallet_branches').insert({ tenant_id: req.tenantId, name, address: address || null, phone: phone || null }).select('*').single();
       if (error) throw error;
       return res.status(201).json({ branch: data });
     } catch (error) { next(error); }
@@ -192,7 +203,43 @@ function makeApiRouter({ config, adminClient }) {
     try {
       const { title, description, points_cost, quantity_limit } = req.body || {};
       if (!title || !Number.isInteger(Number(points_cost)) || Number(points_cost) <= 0 || (quantity_limit != null && (!Number.isInteger(Number(quantity_limit)) || Number(quantity_limit) < 0))) return res.status(400).json({ error: 'title, positive points_cost and an optional non-negative integer quantity_limit are required.' });
-      const { data, error } = await req.supabase.from('rewards').insert({ tenant_id: req.tenantId, title, description: description || null, points_cost: Number(points_cost), quantity_limit: quantity_limit == null ? null : Number(quantity_limit) }).select('*').single();
+      const { data, error } = await req.supabase.from('poac_wallet_rewards').insert({ tenant_id: req.tenantId, title, description: description || null, points_cost: Number(points_cost), quantity_limit: quantity_limit == null ? null : Number(quantity_limit) }).select('*').single();
+      if (error) throw error;
+      return res.status(201).json({ reward: data });
+    } catch (error) { next(error); }
+  });
+
+  // Visit-card reward is configured by the business owner/manager, then issued by staff only at 10/10.
+  router.get('/business/visit-reward', auth, requireTenantRole('owner','manager','staff','cashier','analyst'), async (req, res, next) => {
+    try {
+      const programId = String(req.query.program_id || '').trim();
+      if (!programId) return res.status(400).json({ error: 'program_id is required.' });
+      const { data, error } = await req.supabase.from('poac_wallet_rewards')
+        .select('id,tenant_id,program_id,title,description,reward_mode,voucher_validity_days,is_active,created_at')
+        .eq('tenant_id', req.tenantId).eq('program_id', programId)
+        .eq('reward_mode', 'visit_card').eq('is_active', true).maybeSingle();
+      if (error) throw error;
+      return res.json({ reward: data || null });
+    } catch (error) { next(error); }
+  });
+
+  router.post('/business/visit-reward', auth, requireTenantRole('owner','manager'), async (req, res, next) => {
+    try {
+      const { program_id, title, description, voucher_validity_days } = req.body || {};
+      if (!program_id || !title || String(title).trim().length < 2 || String(title).trim().length > 100) return res.status(400).json({ error: 'program_id and a reward title between 2 and 100 characters are required.' });
+      if (description && String(description).length > 500) return res.status(400).json({ error: 'description must be 500 characters or fewer.' });
+      const days = Number(voucher_validity_days ?? 30);
+      if (!Number.isInteger(days) || days < 1 || days > 365) return res.status(400).json({ error: 'voucher_validity_days must be between 1 and 365.' });
+      const { data: program, error: programError } = await req.supabase.from('poac_wallet_loyalty_programs')
+        .select('id,earn_mode').eq('tenant_id', req.tenantId).eq('id', program_id).maybeSingle();
+      if (programError) throw programError;
+      if (!program || program.earn_mode !== 'visit') return res.status(404).json({ error: 'Visit loyalty program not found in the selected business.' });
+      const { data, error } = await req.supabase.rpc('poac_wallet_set_visit_card_reward', {
+        p_program_id: program_id,
+        p_title: String(title).trim(),
+        p_description: description ? String(description).trim() : null,
+        p_voucher_validity_days: days
+      });
       if (error) throw error;
       return res.status(201).json({ reward: data });
     } catch (error) { next(error); }
@@ -202,7 +249,7 @@ function makeApiRouter({ config, adminClient }) {
     try {
       const { full_name, phone, email, program_id } = req.body || {};
       if (!full_name || !phone || !program_id) return res.status(400).json({ error: 'full_name, phone and program_id are required.' });
-      const { data, error } = await req.supabase.rpc('create_customer_membership', {
+      const { data, error } = await req.supabase.rpc('poac_wallet_create_customer_membership', {
         p_tenant_id: req.tenantId,
         p_program_id: program_id,
         p_full_name: full_name,
@@ -217,7 +264,7 @@ function makeApiRouter({ config, adminClient }) {
   router.get('/business/team', auth, requireTenantRole('owner','manager'), async (req, res, next) => {
     try {
       if (!adminClient) return res.status(503).json({ error: 'Supabase service role key is not configured.' });
-      const { data, error } = await adminClient.from('tenant_members')
+      const { data, error } = await adminClient.from('poac_wallet_tenant_members')
         .select('user_id,role,status,created_at').eq('tenant_id', req.tenantId).order('created_at');
       if (error) throw error;
       const members = await Promise.all((data || []).map(async (member) => {
@@ -242,11 +289,11 @@ function makeApiRouter({ config, adminClient }) {
       if (invite.error) throw invite.error;
       const userId = invite.data?.user?.id;
       if (!userId) throw new Error('Supabase did not return the invited team member.');
-      const { data, error } = await adminClient.from('tenant_members').upsert({
+      const { data, error } = await adminClient.from('poac_wallet_tenant_members').upsert({
         tenant_id: req.tenantId, user_id: userId, role, status: 'active'
       }, { onConflict: 'tenant_id,user_id' }).select('user_id,role,status,created_at').single();
       if (error) throw error;
-      await adminClient.from('audit_logs').insert({
+      await adminClient.from('poac_wallet_audit_logs').insert({
         tenant_id: req.tenantId, actor_user_id: req.user.id, action: 'team.member_invited',
         entity_type: 'tenant_member', entity_id: userId, metadata: { role, email }
       });
@@ -259,16 +306,16 @@ function makeApiRouter({ config, adminClient }) {
       if (!adminClient) return res.status(503).json({ error: 'Supabase service role key is not configured.' });
       const { status } = req.body || {};
       if (!['active','suspended'].includes(status)) return res.status(400).json({ error: 'status must be active or suspended.' });
-      const { data: target, error: targetError } = await adminClient.from('tenant_members')
+      const { data: target, error: targetError } = await adminClient.from('poac_wallet_tenant_members')
         .select('user_id,role').eq('tenant_id', req.tenantId).eq('user_id', req.params.userId).maybeSingle();
       if (targetError) throw targetError;
       if (!target || target.role === 'owner' || target.user_id === req.user.id) return res.status(403).json({ error: 'This team member cannot be changed by this action.' });
       if (req.tenantRole === 'manager' && target.role === 'manager') return res.sendStatus(403);
-      const { data, error } = await adminClient.from('tenant_members')
+      const { data, error } = await adminClient.from('poac_wallet_tenant_members')
         .update({ status }).eq('tenant_id', req.tenantId).eq('user_id', req.params.userId)
         .select('user_id,role,status').single();
       if (error) throw error;
-      await adminClient.from('audit_logs').insert({
+      await adminClient.from('poac_wallet_audit_logs').insert({
         tenant_id: req.tenantId, actor_user_id: req.user.id, action: `team.member_${status}`,
         entity_type: 'tenant_member', entity_id: target.user_id
       });
@@ -280,20 +327,28 @@ function makeApiRouter({ config, adminClient }) {
     try {
       const token = String(req.body?.qr_token || '').trim();
       if (token.length < 24 || token.length > 256) return res.status(400).json({ error: 'QR token is invalid.' });
-      const { data: membership, error } = await req.supabase.from('memberships')
-        .select('id,tenant_id,customer_id,card_number,points_balance,status')
+      const { data: membership, error } = await req.supabase.from('poac_wallet_memberships')
+        .select('id,tenant_id,customer_id,program_id,card_number,qr_token,points_balance,stamps_balance,visit_card_cycle,status')
         .eq('tenant_id', req.tenantId).eq('qr_token', token).maybeSingle();
       if (error) throw error;
       if (!membership) return res.status(404).json({ error: 'No membership matched this QR code in the selected business.' });
-      const { data: customer, error: customerError } = await req.supabase.from('customers')
-        .select('full_name,phone').eq('tenant_id', req.tenantId).eq('id', membership.customer_id).maybeSingle();
+      const [{ data: customer, error: customerError }, { data: program, error: programError }] = await Promise.all([
+        req.supabase.from('poac_wallet_customers').select('full_name,phone').eq('tenant_id', req.tenantId).eq('id', membership.customer_id).maybeSingle(),
+        req.supabase.from('poac_wallet_loyalty_programs').select('earn_mode,stamps_per_visit,max_stamps_per_card').eq('tenant_id', req.tenantId).eq('id', membership.program_id).maybeSingle()
+      ]);
       if (customerError) throw customerError;
-      return res.json({ membership: { ...membership, customer } });
+      if (programError) throw programError;
+      const { data: vouchers, error: voucherError } = await req.supabase.from('poac_wallet_redemptions')
+        .select('id,membership_id,voucher_code,status,created_at,used_at,voucher_expires_at,reward_title_snapshot,reward_description_snapshot,card_cycle')
+        .eq('tenant_id', req.tenantId).eq('membership_id', membership.id).not('voucher_code', 'is', null)
+        .order('created_at', { ascending: false }).limit(5);
+      if (voucherError) throw voucherError;
+      return res.json({ membership: { ...membership, customer, program, vouchers: vouchers || [] } });
     } catch (error) { next(error); }
   });
 
   async function assertMembershipAccess(req, membershipId) {
-    const { data, error } = await req.supabase.from('memberships').select('id,tenant_id,customer_id')
+    const { data, error } = await req.supabase.from('poac_wallet_memberships').select('id,tenant_id,customer_id')
       .eq('id', membershipId).maybeSingle();
     if (error) throw error;
     if (!data) {
@@ -331,7 +386,7 @@ function makeApiRouter({ config, adminClient }) {
   async function syncWallets(membershipId) {
     if (!adminClient) return { skipped: true, reason: 'Supabase admin client unavailable' };
     const context = await loadMembershipContext(adminClient, membershipId);
-    const { data: walletCard, error } = await adminClient.from('wallet_cards').select('*').eq('membership_id', membershipId).maybeSingle();
+    const { data: walletCard, error } = await adminClient.from('poac_wallet_cards').select('*').eq('membership_id', membershipId).maybeSingle();
     if (error) throw error;
     if (!walletCard) return { noCardIssued: true };
     const results = {};
@@ -340,7 +395,7 @@ function makeApiRouter({ config, adminClient }) {
       catch (error) { results.google = { updated: false, error: error.message }; }
     }
     const updatedAt = new Date().toISOString();
-    const { error: updateError } = await adminClient.from('wallet_cards').update({ apple_updated_at: updatedAt }).eq('id', walletCard.id);
+    const { error: updateError } = await adminClient.from('poac_wallet_cards').update({ apple_updated_at: updatedAt }).eq('id', walletCard.id);
     if (updateError) throw updateError;
     if (apnsReadiness(config).configured) {
       try { results.apple = await notifyAppleDevices({ config, adminClient, serialNumber: walletCard.apple_serial }); }
@@ -351,13 +406,70 @@ function makeApiRouter({ config, adminClient }) {
     return results;
   }
 
+  router.post('/staff/record-visit', auth, requireTenantRole('owner','manager','staff','cashier'), async (req, res, next) => {
+    try {
+      const { membership_id, branch_id, idempotency_key } = req.body || {};
+      if (!membership_id || !branch_id || !idempotency_key) {
+        return res.status(400).json({ error: 'membership_id, branch_id and idempotency_key are required.' });
+      }
+      const { data, error } = await req.supabase.rpc('poac_wallet_record_visit', {
+        p_membership_id: membership_id,
+        p_branch_id: branch_id,
+        p_idempotency_key: idempotency_key
+      });
+      if (error) throw error;
+      let walletSync = null;
+      try { walletSync = await syncWallets(membership_id); }
+      catch (syncError) { walletSync = { error: syncError.message, visitWasSaved: true }; }
+      return res.json({ result: data, walletSync });
+    } catch (error) { next(error); }
+  });
+
+  router.post('/staff/redeem-visit-card', auth, requireTenantRole('owner','manager','staff','cashier'), async (req, res, next) => {
+    try {
+      const { membership_id, branch_id, idempotency_key } = req.body || {};
+      if (!membership_id || !branch_id || !idempotency_key) return res.status(400).json({ error: 'membership_id, branch_id and idempotency_key are required.' });
+      const { data: membership, error: membershipError } = await req.supabase.from('poac_wallet_memberships')
+        .select('id').eq('tenant_id', req.tenantId).eq('id', membership_id).maybeSingle();
+      if (membershipError) throw membershipError;
+      if (!membership) return res.status(404).json({ error: 'Membership not found in the selected business.' });
+      const { data, error } = await req.supabase.rpc('poac_wallet_redeem_visit_card', {
+        p_membership_id: membership_id,
+        p_branch_id: branch_id,
+        p_idempotency_key: idempotency_key
+      });
+      if (error) throw error;
+      let walletSync = null;
+      try { walletSync = await syncWallets(membership_id); }
+      catch (syncError) { walletSync = { error: syncError.message, voucherWasIssued: true }; }
+      return res.json({ result: data, walletSync });
+    } catch (error) { next(error); }
+  });
+
+  router.post('/staff/use-visit-voucher', auth, requireTenantRole('owner','manager','staff','cashier'), async (req, res, next) => {
+    try {
+      const { redemption_id, branch_id } = req.body || {};
+      if (!redemption_id || !branch_id) return res.status(400).json({ error: 'redemption_id and branch_id are required.' });
+      const { data: redemption, error: redemptionError } = await req.supabase.from('poac_wallet_redemptions')
+        .select('id').eq('tenant_id', req.tenantId).eq('id', redemption_id).not('voucher_code', 'is', null).maybeSingle();
+      if (redemptionError) throw redemptionError;
+      if (!redemption) return res.status(404).json({ error: 'Voucher not found in the selected business.' });
+      const { data, error } = await req.supabase.rpc('poac_wallet_mark_visit_voucher_used', {
+        p_redemption_id: redemption_id,
+        p_branch_id: branch_id
+      });
+      if (error) throw error;
+      return res.json({ result: data });
+    } catch (error) { next(error); }
+  });
+
   router.post('/staff/record-sale', auth, requireTenantRole('owner','manager','staff','cashier'), async (req, res, next) => {
     try {
       const { membership_id, amount, sale_reference, idempotency_key, branch_id } = req.body || {};
       if (!membership_id || !Number.isFinite(Number(amount)) || Number(amount) <= 0 || !idempotency_key) {
         return res.status(400).json({ error: 'membership_id, positive amount and idempotency_key are required.' });
       }
-      const { data, error } = await req.supabase.rpc('record_sale_and_award_points', {
+      const { data, error } = await req.supabase.rpc('poac_wallet_record_sale_and_award_points', {
         p_membership_id: membership_id,
         p_amount: Number(amount),
         p_sale_reference: sale_reference || null,
@@ -378,7 +490,7 @@ function makeApiRouter({ config, adminClient }) {
       if (!membership_id || !Number.isInteger(Number(points)) || Number(points) <= 0 || !idempotency_key) {
         return res.status(400).json({ error: 'membership_id, positive integer points and idempotency_key are required.' });
       }
-      const { data, error } = await req.supabase.rpc('award_points', {
+      const { data, error } = await req.supabase.rpc('poac_wallet_award_points', {
         p_membership_id: membership_id,
         p_points: Number(points),
         p_reason: reason || 'Purchase points',
@@ -397,7 +509,7 @@ function makeApiRouter({ config, adminClient }) {
     try {
       const { membership_id, reward_id, idempotency_key, branch_id } = req.body || {};
       if (!membership_id || !reward_id || !idempotency_key) return res.status(400).json({ error: 'membership_id, reward_id and idempotency_key are required.' });
-      const { data, error } = await req.supabase.rpc('redeem_reward', {
+      const { data, error } = await req.supabase.rpc('poac_wallet_redeem_reward', {
         p_membership_id: membership_id,
         p_reward_id: reward_id,
         p_idempotency_key: idempotency_key,
@@ -413,7 +525,7 @@ function makeApiRouter({ config, adminClient }) {
 
   router.post('/customer/claim-memberships', auth, async (req, res, next) => {
     try {
-      const { data, error } = await req.supabase.rpc('claim_customer_memberships');
+      const { data, error } = await req.supabase.rpc('poac_wallet_claim_customer_memberships');
       if (error) throw error;
       return res.json({ linkedMemberships: Number(data || 0) });
     } catch (error) { next(error); }
@@ -421,14 +533,14 @@ function makeApiRouter({ config, adminClient }) {
 
   router.patch('/platform/tenants/:tenantId', auth, async (req, res, next) => {
     try {
-      const { data: platformAdmin, error: checkError } = await req.supabase.from('platform_admins')
+      const { data: platformAdmin, error: checkError } = await req.supabase.from('poac_wallet_platform_admins')
         .select('role').eq('user_id', req.user.id).maybeSingle();
       if (checkError) throw checkError;
       if (!platformAdmin || platformAdmin.role !== 'super_admin') return res.sendStatus(403);
       if (!adminClient) return res.status(503).json({ error: 'Supabase service role key is not configured.' });
       const { status } = req.body || {};
       if (!['active','suspended','archived'].includes(status)) return res.status(400).json({ error: 'status must be active, suspended or archived.' });
-      const { data, error } = await adminClient.from('tenants').update({ status }).eq('id', req.params.tenantId).select('id,name,slug,status').single();
+      const { data, error } = await adminClient.from('poac_wallet_tenants').update({ status }).eq('id', req.params.tenantId).select('id,name,slug,status').single();
       if (error) throw error;
       return res.json({ tenant: data });
     } catch (error) { next(error); }
@@ -436,7 +548,7 @@ function makeApiRouter({ config, adminClient }) {
 
   router.patch('/platform/subscriptions/:tenantId', auth, async (req, res, next) => {
     try {
-      const { data: platformAdmin, error: checkError } = await req.supabase.from('platform_admins')
+      const { data: platformAdmin, error: checkError } = await req.supabase.from('poac_wallet_platform_admins')
         .select('role').eq('user_id', req.user.id).maybeSingle();
       if (checkError) throw checkError;
       if (!platformAdmin || !['super_admin','billing'].includes(platformAdmin.role)) return res.sendStatus(403);
@@ -446,7 +558,7 @@ function makeApiRouter({ config, adminClient }) {
       if (status && !allowed.includes(status)) return res.status(400).json({ error: 'Invalid subscription status.' });
       const patch = { updated_by: req.user.id, updated_at: new Date().toISOString() };
       for (const key of ['status','plan_name','ends_at','amount','notes']) if (req.body?.[key] !== undefined) patch[key] = req.body[key];
-      const { data, error } = await adminClient.from('subscriptions').update(patch).eq('tenant_id', req.params.tenantId).select('*').single();
+      const { data, error } = await adminClient.from('poac_wallet_subscriptions').update(patch).eq('tenant_id', req.params.tenantId).select('*').single();
       if (error) throw error;
       return res.json({ subscription: data });
     } catch (error) { next(error); }
@@ -454,10 +566,42 @@ function makeApiRouter({ config, adminClient }) {
 
   router.get('/customer/memberships', auth, async (req, res, next) => {
     try {
-      const { data, error } = await req.supabase.from('memberships')
-        .select('id,tenant_id,customer_id,card_number,points_balance,stamps_balance,status,tenants(name,slug,logo_url,primary_color,accent_color)');
+      // Resolve only customer profiles explicitly linked to this authenticated user.
+      // Tenant staff can read tenant memberships under their own RLS policy, so this
+      // additional owner filter prevents this customer-facing endpoint from returning
+      // every member (or their QR tokens) to a staff/owner account.
+      const { data: ownCustomers, error: customerError } = await req.supabase
+        .from('poac_wallet_customers').select('id').eq('auth_user_id', req.user.id);
+      if (customerError) throw customerError;
+      const customerIds = (ownCustomers || []).map((customer) => customer.id);
+      if (!customerIds.length) return res.json({ memberships: [] });
+      const { data, error } = await req.supabase.from('poac_wallet_memberships')
+        .select('id,tenant_id,customer_id,card_number,qr_token,points_balance,stamps_balance,status,poac_wallet_customers(full_name,phone),poac_wallet_tenants(name,slug,logo_url,primary_color,accent_color),poac_wallet_loyalty_programs(name,earn_mode,stamps_per_visit,max_stamps_per_card)')
+        .in('customer_id', customerIds);
       if (error) throw error;
       return res.json({ memberships: data || [] });
+    } catch (error) { next(error); }
+  });
+
+  router.get('/customer/vouchers', auth, async (req, res, next) => {
+    try {
+      const { data: ownCustomers, error: customerError } = await req.supabase
+        .from('poac_wallet_customers').select('id').eq('auth_user_id', req.user.id);
+      if (customerError) throw customerError;
+      const customerIds = (ownCustomers || []).map((customer) => customer.id);
+      if (!customerIds.length) return res.json({ vouchers: [] });
+      const { data: memberships, error: membershipError } = await req.supabase
+        .from('poac_wallet_memberships').select('id').in('customer_id', customerIds);
+      if (membershipError) throw membershipError;
+      const membershipIds = (memberships || []).map((membership) => membership.id);
+      if (!membershipIds.length) return res.json({ vouchers: [] });
+      const { data: redemptions, error: redemptionError } = await req.supabase
+        .from('poac_wallet_redemptions')
+        .select('id,membership_id,voucher_code,status,created_at,used_at,voucher_expires_at,reward_title_snapshot,reward_description_snapshot,card_cycle')
+        .in('membership_id', membershipIds).not('voucher_code', 'is', null)
+        .order('created_at', { ascending: false }).limit(50);
+      if (redemptionError) throw redemptionError;
+      return res.json({ vouchers: redemptions || [] });
     } catch (error) { next(error); }
   });
 
