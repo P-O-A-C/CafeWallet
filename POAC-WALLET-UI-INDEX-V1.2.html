@@ -1,0 +1,190 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#173f35">
+  <title>POAC WALLET</title>
+  <style>
+    :root{
+      --green:#173f35;--green-2:#24584a;--green-dark:#102c25;--gold:#c9a65b;
+      --paper:#f5f3ed;--paper-2:#ebe8dd;--ink:#17251f;--muted:#68776f;
+      --line:#dfe5dd;--white:#fff;--danger:#a94331;--success:#236c4d;
+      --shadow:0 14px 38px rgba(21,48,37,.08);--radius:20px;
+    }
+    *{box-sizing:border-box}
+    html{scroll-behavior:smooth}
+    body{margin:0;background:var(--paper);color:var(--ink);font-family:Tahoma,Arial,sans-serif;line-height:1.65}
+    button,input,select{font:inherit}
+    button{cursor:pointer;transition:transform .18s ease,filter .18s ease,box-shadow .18s ease}
+    button:hover:not(:disabled){filter:brightness(1.04);transform:translateY(-1px)}
+    button:disabled{opacity:.48;cursor:not-allowed}
+    .site-header{position:sticky;top:0;z-index:20;background:rgba(16,44,37,.97);backdrop-filter:blur(12px);color:#fff;padding:13px max(18px,calc((100vw - 1180px)/2));display:flex;align-items:center;justify-content:space-between;gap:16px;box-shadow:0 8px 28px #102c2520}
+    .brand-lockup{display:flex;align-items:center;gap:11px;min-width:0}
+    .brand-mark{width:42px;height:42px;border-radius:13px;background:linear-gradient(145deg,#2c6654,#173f35);border:1px solid #ffffff28;display:grid;place-items:center;color:var(--gold);font-weight:900;font-size:21px;box-shadow:inset 0 1px #ffffff25}
+    .brand-name{font-weight:900;font-size:20px;letter-spacing:.3px;line-height:1.2}.brand-name span{color:var(--gold)}
+    .brand-subtitle{display:block;color:#c4d4cc;font-size:11px;margin-top:3px}
+    #headerUser{font-size:12px;color:#dce7e1;max-width:42vw;overflow-wrap:anywhere}
+    main{max-width:1180px;margin:28px auto 60px;padding:0 18px}
+    .panel{background:var(--white);border:1px solid var(--line);border-radius:var(--radius);padding:22px;margin-bottom:17px;box-shadow:var(--shadow)}
+    h1,h2,h3,p{margin-top:0}h1{font-size:27px;line-height:1.3;margin-bottom:7px}h2{font-size:19px;margin-bottom:8px}h3{font-size:15px}
+    .muted{color:var(--muted);font-size:13px;line-height:1.85}.eyebrow{color:#9b7c3c;font-weight:800;font-size:10px;letter-spacing:1.5px;text-transform:uppercase}
+    .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(225px,1fr));gap:15px}.metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:11px}
+    .metric{padding:16px;background:linear-gradient(145deg,#f7f9f5,#eef3ec);border:1px solid var(--line);border-radius:15px}.metric span{font-size:12px;color:var(--muted)}.metric b{font-size:25px;display:block;color:var(--green);margin-top:5px}
+    label{display:block;font-size:12px;font-weight:700;margin:11px 0 6px;color:#43584d}
+    input,select{width:100%;padding:12px 13px;border:1px solid #cbd6cd;border-radius:11px;background:#fff;color:var(--ink);outline:none;min-height:46px}
+    input:focus,select:focus{border-color:var(--green-2);box-shadow:0 0 0 3px #24584a18}
+    button,.linkbtn{border:0;border-radius:11px;padding:11px 16px;background:var(--green);color:#fff;font-weight:800;font-size:13px;text-decoration:none;display:inline-flex;justify-content:center;align-items:center;gap:8px;min-height:44px}
+    button.secondary,.linkbtn.secondary{background:#edf2ed;color:var(--green);border:1px solid #d4dfd5}
+    button.gold{background:linear-gradient(135deg,#d7b96f,#b88f3c);color:#1d2b23}
+    button.ghost{background:transparent;border:1px solid #cbd9ce;color:var(--green)}
+    .row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}.row>*{flex:1}
+    .hidden{display:none!important}
+    .status{padding:11px 13px;border-radius:12px;background:#edf5ee;color:#245b3d;font-size:13px;white-space:pre-wrap;margin-top:12px;border:1px solid #d8e9dc}
+    .status.error{background:#fff0ec;color:#8b2c18;border-color:#f1d4ca}
+    .items{display:grid;gap:10px}.item{border:1px solid var(--line);border-radius:13px;padding:13px;display:flex;justify-content:space-between;gap:12px;align-items:center;background:#fff}.item b{display:block}.item small{color:var(--muted)}.tag{font-size:11px;padding:5px 9px;border-radius:20px;background:#f3ead4;color:#775c20;white-space:nowrap}
+    .app-toolbar{display:flex;justify-content:space-between;align-items:center;gap:16px;margin-bottom:17px;padding:18px 21px;background:#fff;border:1px solid var(--line);border-radius:19px;box-shadow:var(--shadow)}
+    .toolbar-user{display:flex;align-items:center;gap:12px}.user-chip{font-size:12px;color:#50645a;background:#f0f4ef;padding:8px 12px;border-radius:30px;max-width:360px;overflow-wrap:anywhere}
+    .section-heading{display:flex;align-items:flex-end;justify-content:space-between;gap:15px;margin-bottom:15px}.section-heading p{margin:4px 0 0}
+    .login-card{max-width:760px;margin:55px auto}.login-title{display:flex;align-items:center;gap:14px;margin-bottom:20px}.login-title .brand-mark{width:54px;height:54px;font-size:25px}
+    .login-secondary{background:#f7f9f5;border:1px solid #e3e9e1;border-radius:15px;padding:17px;margin-top:20px}
+    .workspace-banner{background:linear-gradient(120deg,var(--green-dark),var(--green) 65%,#2d6654);color:white;border-radius:22px;padding:23px 25px;margin-bottom:17px;display:flex;justify-content:space-between;align-items:center;gap:15px;position:relative;overflow:hidden}
+    .workspace-banner:after{content:"";position:absolute;width:220px;height:220px;border-radius:50%;border:1px solid #d7bb7250;left:-80px;top:-125px;box-shadow:0 0 0 22px #d7bb7210,0 0 0 45px #d7bb7209}
+    .workspace-banner h2{font-size:23px;margin:5px 0}.workspace-banner p{margin:0;color:#d7e4dc;font-size:13px}.workspace-banner .eyebrow{color:#e2c780}
+    .online-pill{position:relative;z-index:1;display:inline-flex;align-items:center;gap:7px;border:1px solid #ffffff40;background:#ffffff12;border-radius:30px;padding:8px 12px;font-size:11px;white-space:nowrap}
+    .online-pill i{width:7px;height:7px;background:#9dd6a7;border-radius:50%;display:block;box-shadow:0 0 0 4px #9dd6a725}
+    .staff-layout{display:grid;grid-template-columns:minmax(280px,.9fr) minmax(340px,1.1fr);gap:16px;align-items:start}
+    .staff-scan-card,.staff-member-card,.staff-action-card{background:#fff;border:1px solid var(--line);border-radius:19px;padding:20px;box-shadow:var(--shadow)}
+    .staff-card-heading{display:flex;align-items:center;gap:11px;margin-bottom:14px}.staff-icon{width:42px;height:42px;border-radius:13px;background:#edf3ed;color:var(--green);display:grid;place-items:center;font-size:21px}
+    .camera-stage{height:185px;border-radius:15px;background:radial-gradient(circle at 50% 45%,#2c5949,#102c25 78%);display:grid;place-items:center;position:relative;overflow:hidden;margin:13px 0;color:#fff}
+    .camera-stage:before,.camera-stage:after{content:"";position:absolute;width:132px;height:132px;border:2px solid #d8bb6e88;border-radius:19px}
+    .camera-stage:after{width:98px;height:98px;border-color:#ffffff36;border-radius:13px}
+    .camera-placeholder{position:relative;z-index:1;text-align:center;color:#e9e5d9;font-size:12px}.camera-placeholder b{font-size:34px;display:block;color:var(--gold);margin-bottom:4px}
+    #qrVideo{width:100%;max-width:100%;border-radius:14px;margin-top:12px;background:#111}
+    .scan-manual{display:grid;grid-template-columns:1fr auto;gap:8px;align-items:end}.scan-manual button{margin:0;min-width:88px}
+    .scan-actions{display:flex;gap:8px}.scan-actions button{flex:1}
+    .member-empty{min-height:270px;display:grid;place-items:center;text-align:center;color:#85938a;padding:24px}
+    .member-empty .empty-icon{width:62px;height:62px;border-radius:19px;background:#f1f4ef;display:grid;place-items:center;margin:0 auto 12px;color:#8b9a90;font-size:27px}
+    .matched-member{display:flex;gap:13px;align-items:center;padding-bottom:14px;border-bottom:1px solid var(--line)}
+    .member-avatar{width:52px;height:52px;border-radius:17px;background:linear-gradient(145deg,#d9c38e,#b18b42);color:#173f35;display:grid;place-items:center;font-size:20px;font-weight:900;flex:none}
+    .matched-member h3{font-size:17px;margin:0 0 2px}.matched-member p{font-size:12px;color:var(--muted);margin:0}
+    .staff-progress{margin-top:17px}.progress-top{display:flex;align-items:center;justify-content:space-between;gap:12px;font-size:12px;margin-bottom:10px}.progress-top strong{font-size:15px;color:var(--green)}
+    .stamp-grid{display:grid;grid-template-columns:repeat(5,1fr);gap:9px;max-width:320px}.stamp{aspect-ratio:1;border-radius:50%;border:1px solid #d8dfd8;background:#f5f7f3;display:grid;place-items:center;color:#a5b0a8;font-size:12px;font-weight:800}
+    .stamp.filled{background:linear-gradient(145deg,#d9bd77,#b58e44);color:#173f35;border-color:#c5a45d;box-shadow:0 3px 8px #b58e4426}
+    .staff-member-meta{display:flex;justify-content:space-between;gap:12px;margin-top:15px;padding-top:12px;border-top:1px dashed #dce3dc;font-size:11px;color:var(--muted)}
+    .staff-action-card{margin-top:16px;background:linear-gradient(160deg,#fff,#f7f9f5)}.staff-action-card .action-submit{width:100%;margin-top:15px;min-height:51px;font-size:14px}
+    .branch-label{display:flex;align-items:center;gap:7px;color:#53685c;font-size:12px;font-weight:700;margin:0 0 5px}
+    .customer-portal-header{display:flex;justify-content:space-between;align-items:center;gap:16px;margin-bottom:18px}
+    .customer-portal-header h1{font-size:25px;color:var(--green)}
+    .wallet-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(310px,1fr));gap:20px;align-items:start}
+    .wallet-entry{min-width:0}
+    .digital-card{--card-primary:#173f35;--card-accent:#c9a65b;position:relative;overflow:hidden;color:#fff;border-radius:24px;padding:21px 21px 17px;background:linear-gradient(142deg,var(--card-primary),#0e2a23 85%);box-shadow:0 21px 42px color-mix(in srgb,var(--card-primary) 24%,transparent);min-height:330px;isolation:isolate}
+    .digital-card:before{content:"";position:absolute;z-index:-1;width:240px;height:240px;border:1px solid color-mix(in srgb,var(--card-accent) 44%,transparent);border-radius:50%;left:-90px;top:-108px;box-shadow:0 0 0 18px color-mix(in srgb,var(--card-accent) 8%,transparent),0 0 0 38px color-mix(in srgb,var(--card-accent) 5%,transparent)}
+    .digital-card:after{content:"";position:absolute;z-index:-1;width:125px;height:125px;border:1px solid #ffffff19;border-radius:30px;right:-75px;bottom:-70px;transform:rotate(35deg)}
+    .digital-card-top{display:flex;align-items:center;justify-content:space-between;gap:10px;position:relative}
+    .business-lockup{display:flex;align-items:center;gap:10px;min-width:0}.business-logo{width:44px;height:44px;border-radius:14px;background:linear-gradient(145deg,var(--card-accent),#a9823d);display:grid;place-items:center;color:var(--card-primary);font-weight:900;font-size:18px;flex:none;box-shadow:0 5px 14px #0002}
+    .business-lockup strong{display:block;font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:210px}.business-lockup small{display:block;color:#d2dfd7;font-size:10px;margin-top:2px}
+    .card-status{border:1px solid #ffffff38;background:#ffffff12;border-radius:30px;padding:5px 9px;font-size:10px;color:#f3e5c0;white-space:nowrap}
+    .card-customer{margin-top:24px}.card-customer small{font-size:10px;color:#d2dfd7}.card-customer strong{display:block;font-size:17px;margin-top:3px}
+    .card-progress-value{display:flex;align-items:baseline;gap:7px;margin-top:11px}.card-progress-value strong{font-size:34px;line-height:1;color:#f0d58f}.card-progress-value span{color:#dce6e0;font-size:12px}
+    .card-stamp-label{display:flex;justify-content:space-between;gap:10px;color:#e2e9e4;font-size:11px;margin:15px 0 9px}.card-stamps{display:grid;grid-template-columns:repeat(10,1fr);gap:6px}
+    .card-stamp{aspect-ratio:1;border:1px solid #ffffff55;background:#ffffff0c;border-radius:50%;display:grid;place-items:center;color:#b8c7be;font-size:9px;font-weight:700;min-width:0}
+    .card-stamp.filled{background:var(--card-accent);border-color:var(--card-accent);color:var(--card-primary);box-shadow:0 2px 8px #0002}
+    .card-progress-track{height:5px;background:#ffffff26;border-radius:20px;margin-top:13px;overflow:hidden}.card-progress-fill{height:100%;width:0;background:linear-gradient(90deg,#dfc27b,var(--card-accent));border-radius:20px}
+    .card-foot{display:flex;justify-content:space-between;align-items:center;gap:12px;border-top:1px solid #ffffff2b;padding-top:12px;margin-top:16px;color:#d4dfd7;font-size:10px}.card-foot b{color:#f0d58f;letter-spacing:.4px}
+    .wallet-card-lower{display:grid;grid-template-columns:1fr 94px;gap:13px;align-items:center;margin-top:13px}.wallet-card-note{font-size:10px;color:#d3ded7;line-height:1.7}.wallet-card-note strong{display:block;color:#f0d58f;font-size:12px;margin-bottom:3px}
+    .qr-box{background:white;border-radius:10px;width:94px;height:94px;padding:6px;display:grid;place-items:center;box-shadow:0 5px 18px #0002}.qr-box canvas,.qr-box img{width:82px!important;height:82px!important;max-width:100%}.qr-fallback{font-size:9px;color:#263b31;text-align:center;overflow-wrap:anywhere}
+    .wallet-actions{display:grid;grid-template-columns:1fr 1fr;gap:9px;margin-top:12px}.wallet-actions button{margin:0;min-height:45px;font-size:11px}.wallet-actions .google-btn{background:#fff;color:#18241f;border:1px solid #dfe5dd}.wallet-actions .apple-btn{background:#101513;color:#fff;border:1px solid #101513}.wallet-actions button:disabled{background:#e7eae7;color:#77837c;border:1px solid #d9dfd9;filter:none;transform:none}
+    .wallet-footnote{font-size:10px;color:#7b887f;margin:8px 3px 0;line-height:1.6}
+    .subsection{margin-top:16px}
+    .pill-note{display:inline-flex;align-items:center;gap:7px;font-size:11px;color:#53685c;background:#edf3ec;border-radius:30px;padding:7px 11px}
+    @media(max-width:760px){main{margin:18px auto 38px;padding:0 13px}.panel{padding:17px;border-radius:16px}.app-toolbar{align-items:flex-start;flex-direction:column}.toolbar-user{width:100%;justify-content:space-between}.staff-layout{grid-template-columns:1fr}.workspace-banner{padding:20px;border-radius:18px}.wallet-grid{grid-template-columns:minmax(0,1fr)}.digital-card{min-height:320px}}
+    @media(max-width:430px){.site-header{padding:11px 13px}.brand-name{font-size:17px}.brand-mark{width:38px;height:38px}#headerUser{font-size:10px}.wallet-card-top{align-items:flex-start}.business-lockup strong{max-width:160px}.digital-card{padding:18px;border-radius:21px}.card-stamps{gap:4px}.card-stamp{font-size:8px}.wallet-actions button{padding:10px 7px;font-size:10px}.scan-manual{grid-template-columns:1fr}.scan-manual button{width:100%}.workspace-banner h2{font-size:20px}}
+  </style>
+</head>
+<body>
+<header class="site-header">
+  <div class="brand-lockup"><span class="brand-mark">P</span><div><div class="brand-name">POAC <span>WALLET</span></div><small class="brand-subtitle">منصة برامج الولاء والمحافظ الرقمية</small></div></div>
+  <div id="headerUser"></div>
+</header>
+<main>
+  <section id="loginPanel" class="panel login-card">
+    <div class="login-title"><span class="brand-mark">P</span><div><span class="eyebrow">WELCOME BACK</span><h1>تسجيل الدخول</h1><p class="muted">ادخل إلى مساحة العمل أو اعرض بطاقة ولائك الرقمية.</p></div></div>
+    <div class="grid"><div><label>البريد الإلكتروني</label><input id="email" type="email" autocomplete="username" placeholder="name@example.com"></div><div><label>كلمة المرور</label><input id="password" type="password" autocomplete="current-password" placeholder="••••••••"></div></div>
+    <button id="loginBtn">دخول إلى الحساب</button>
+    <div class="login-secondary"><h2>دخول العميل برقم الهاتف</h2><p class="muted">أدخل رقم الهاتف بصيغة دولية، ثم رمز التحقق المرسل إليك.</p><div class="grid"><div><label>رقم الهاتف</label><input id="phoneLogin" placeholder="+201xxxxxxxxx" inputmode="tel"></div><div><label>رمز التحقق</label><input id="phoneOtp" inputmode="numeric" autocomplete="one-time-code"></div></div><div class="row"><button id="sendOtpBtn" class="secondary">إرسال رمز التحقق</button><button id="verifyOtpBtn">تحقق ودخول</button></div></div>
+    <div id="loginStatus" class="status hidden"></div>
+  </section>
+
+  <section id="appPanel" class="hidden">
+    <div class="app-toolbar"><div><span class="eyebrow">POAC WORKSPACE</span><h1>مساحة العمل</h1><div id="userSummary" class="muted"></div></div><div class="toolbar-user"><span id="currentUserChip" class="user-chip">حساب مسجل</span><button id="logoutBtn" class="secondary">تسجيل الخروج</button></div></div>
+
+    <section id="platformPanel" class="panel hidden">
+      <div class="section-heading"><div><span class="eyebrow">PLATFORM CONTROL</span><h2>إدارة شركات POAC</h2><p class="muted">إنشاء الشركات والتحكم في حالة اشتراكاتها.</p></div><span class="tag">Super Admin</span></div>
+      <div class="grid"><div><label>اسم الشركة</label><input id="tenantName"></div><div><label>الرابط المختصر (Slug)</label><input id="tenantSlug" placeholder="dinas-corner"></div><div><label>بريد مالك الشركة</label><input id="ownerEmail" type="email"></div></div>
+      <button id="createTenantBtn" class="gold">إنشاء الشركة ودعوة المالك</button>
+      <div class="row subsection"><h3>الشركات والاشتراكات اليدوية</h3><button id="refreshTenantsBtn" class="secondary">تحديث القائمة</button></div><div id="platformTenants" class="items"></div>
+    </section>
+
+    <section id="tenantAccessPanel" class="panel hidden">
+      <div class="row"><div><span class="eyebrow">BUSINESS SPACE</span><h2>الشركة</h2><select id="tenantSelect"><option value="">اختر شركة</option></select></div><div><span class="eyebrow">WALLET CONNECTIVITY</span><h2>حالة المحافظ</h2><div id="walletStatus" class="status">جارٍ الفحص...</div></div></div>
+    </section>
+
+    <section id="businessPanel" class="hidden">
+      <div class="workspace-banner"><div><span class="eyebrow">STAFF WORKSPACE</span><h2>مساحة الموظف</h2><p id="staffBusinessLabel">تسجيل الزيارات والتحقق من عضوية العميل.</p></div><span class="online-pill"><i></i> جاهز لاستقبال العملاء</span></div>
+      <section id="staffWorkspace" class="staff-layout">
+        <div class="staff-scan-card">
+          <div class="staff-card-heading"><span class="staff-icon">⌗</span><div><h2>التعرّف على كارت العميل</h2><p class="muted">امسح QR الموجود على كارت العميل أو أدخل الرمز يدوياً.</p></div></div>
+          <div class="camera-stage" id="cameraPlaceholder"><div class="camera-placeholder"><b>▦</b>وجّه الكاميرا نحو رمز QR</div></div>
+          <video id="qrVideo" class="hidden" playsinline></video>
+          <div class="scan-actions"><button id="startScanBtn" class="gold">▣ تشغيل الكاميرا</button><button id="stopScanBtn" class="secondary hidden">إيقاف الكاميرا</button></div>
+          <div class="scan-manual subsection"><div><label>رمز البطاقة أو QR</label><input id="qrTokenInput" autocomplete="off" placeholder="امسح الرمز أو الصقه هنا"></div><button id="lookupQrBtn">بحث عن العميل</button></div>
+          <div id="scanStatus" class="status hidden"></div>
+        </div>
+        <div class="staff-member-card">
+          <div class="staff-card-heading"><span class="staff-icon">◎</span><div><h2>بيانات العضوية</h2><p class="muted">تظهر هنا بيانات البطاقة بعد المسح.</p></div></div>
+          <div id="staffMemberPanel" class="hidden"><div id="staffMemberDetails"></div></div>
+          <div id="staffMemberEmpty" class="member-empty"><div><div class="empty-icon">♙</div><strong>بانتظار قراءة البطاقة</strong><p class="muted">سيظهر اسم العميل وحالة الزيارات هنا.</p></div></div>
+        </div>
+      </section>
+
+      <section id="staffActions" class="staff-action-card subsection">
+        <div class="section-heading"><div><h2 id="staffActionTitle">تسجيل الزيارة</h2><p id="staffActionDescription" class="muted">كل زيارة تمنح العميل نقطة واحدة، والبطاقة تكتمل عند 10 زيارات.</p></div><span class="tag">Dina's Corner</span></div>
+        <div id="visitPanel" class="hidden">
+          <input id="visitMembership" type="hidden">
+          <label class="branch-label">⌖ الفرع الذي تمت فيه الزيارة</label><select id="visitBranchSelect"><option value="">اختر الفرع</option></select>
+          <button id="recordVisitBtn" class="gold action-submit">＋ تسجيل الزيارة وإضافة نقطة</button>
+          <div id="visitStatus" class="status hidden"></div>
+        </div>
+        <div id="recordSalePanel" class="hidden">
+          <label>رقم العضوية</label><input id="saleMembership" placeholder="يُملأ بعد مسح البطاقة">
+          <div class="grid"><div><label>قيمة الفاتورة</label><input id="saleAmount" type="number" min="0.01" step="0.01"></div><div><label>رقم الفاتورة (اختياري)</label><input id="saleReference"></div></div>
+          <button id="recordSaleBtn" class="gold action-submit">تسجيل البيع واحتساب النقاط</button><div id="saleStatus" class="status hidden"></div>
+        </div>
+      </section>
+
+      <div id="businessAdminWorkspace" class="hidden">
+        <div class="panel"><div class="section-heading"><div><span class="eyebrow">BUSINESS OVERVIEW</span><h2>ملخص النشاط</h2></div></div><div id="metrics" class="metrics"></div></div>
+        <div id="brandingPanel" class="panel hidden"><h2>هوية بطاقة الولاء</h2><p class="muted">تظهر هذه البيانات على بطاقات Google وApple.</p><div class="grid"><div><label>اسم النشاط الظاهر</label><input id="brandingName" maxlength="80"></div><div><label>رابط الشعار PNG</label><input id="brandingLogo" type="url" placeholder="https://example.com/logo.png"></div><div><label>اللون الأساسي</label><input id="brandingPrimary" type="text" value="#173F35"></div><div><label>اللون المميز</label><input id="brandingAccent" type="text" value="#C9A65B"></div><div><label>لغة البطاقة الافتراضية</label><select id="brandingLanguage"><option value="ar">العربية</option><option value="en">English</option></select></div></div><button id="saveBrandingBtn">حفظ الهوية ومزامنة البطاقات</button><div id="brandingStatus" class="status hidden"></div></div>
+        <div id="teamPanel" class="panel hidden"><h2>فريق العمل والصلاحيات</h2><p class="muted">المالك والمدير فقط يمكنهما دعوة المستخدمين.</p><div class="grid"><div><label>البريد الإلكتروني للموظف</label><input id="teamEmail" type="email"></div><div><label>الصلاحية</label><select id="teamRole"><option value="staff">موظف</option><option value="cashier">كاشير</option><option value="marketer">تسويق</option><option value="analyst">تقارير</option><option value="manager">مدير</option></select></div></div><button id="inviteTeamBtn">دعوة عضو فريق</button><div id="teamStatus" class="status hidden"></div><div id="teamMembers" class="items"></div></div>
+        <div class="grid">
+          <div class="panel"><h2>إضافة عميل وعضوية</h2><label>اسم العميل</label><input id="customerName"><label>رقم الهاتف</label><input id="customerPhone"><label>برنامج الولاء</label><select id="programSelect"></select><button id="addCustomerBtn">إنشاء عضوية</button><div id="newMembership" class="status hidden"></div></div>
+          <div class="panel" id="awardPointsPanel"><h2>إضافة نقاط يدوية</h2><label>رقم العضوية</label><input id="awardMembership"><label>عدد النقاط</label><input id="awardPoints" type="number" min="1" value="10"><label>السبب</label><input id="awardReason" value="تعديل إداري"><button id="awardBtn">إضافة النقاط</button></div>
+          <div class="panel" id="rewardPanel"><h2>إدارة المكافآت</h2><label>اسم المكافأة</label><input id="rewardTitle"><label>تكلفة النقاط</label><input id="rewardCost" type="number" min="1"><button id="addRewardBtn">حفظ المكافأة</button><label>رقم المكافأة للصرف</label><input id="rewardId"><label>رقم العضوية</label><input id="redeemMembership"><button id="redeemBtn" class="secondary">صرف المكافأة</button><div id="rewardStatus" class="status hidden"></div></div>
+          <div class="panel"><h2>إدارة الفروع</h2><label>اسم الفرع</label><input id="branchName"><label>العنوان</label><input id="branchAddress"><button id="addBranchBtn">إضافة الفرع</button><div id="branchStatus" class="status hidden"></div></div>
+        </div>
+        <div class="panel"><h2>آخر العضويات</h2><div id="memberships" class="items"></div></div>
+      </div>
+    </section>
+
+    <section id="customerPortal" class="hidden">
+      <div class="customer-portal-header"><div><span class="eyebrow">MY DIGITAL MEMBERSHIPS</span><h1>بطاقاتي الرقمية</h1><p class="muted">كل شركة لها بطاقة ولاء مستقلة. اعرض رمز QR عند الكاشير لتسجيل زيارتك.</p></div><button id="refreshCustomerCardsBtn" class="secondary">↻ تحديث البطاقات</button></div>
+      <div id="customerMemberships" class="wallet-grid"></div>
+    </section>
+    <div id="appStatus" class="status hidden"></div>
+  </section>
+</main>
+<script src="https://cdn.jsdelivr.net/npm/qrcode@1.5.4/build/qrcode.min.js"></script>
+<script type="module" src="/app.mjs"></script>
+</body>
+</html>

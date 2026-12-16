@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#173f35">
+<title>POAC WALLET — معاينة شاشة الموظف وكارت العميل</title>
+<style>
+:root{--g:#173f35;--gd:#102c25;--a:#c9a65b;--paper:#f5f3ed;--ink:#17251f;--muted:#68776f;--line:#dfe5dd;--white:#fff}
+*{box-sizing:border-box}body{margin:0;background:var(--paper);color:var(--ink);font-family:Tahoma,Arial,sans-serif;line-height:1.65}
+header{height:68px;padding:0 max(18px,calc((100vw - 1120px)/2));display:flex;align-items:center;justify-content:space-between;background:var(--gd);color:#fff;position:sticky;top:0;z-index:5;gap:14px}
+.brand{display:flex;align-items:center;gap:11px;font-weight:900}.mark{width:39px;height:39px;border-radius:12px;background:linear-gradient(145deg,#2c6654,var(--g));display:grid;place-items:center;color:var(--a);font-size:20px}.brand small{display:block;color:#c8d6cf;font-size:10px;font-weight:400}
+.tabs{display:flex;gap:7px}.tabs button{border:1px solid #ffffff2a;background:#ffffff12;color:#fff;border-radius:10px;padding:9px 14px;font:inherit;font-size:12px;cursor:pointer}.tabs button.active{background:var(--a);border-color:var(--a);color:#1c2a22;font-weight:bold}
+main{max-width:1120px;margin:27px auto;padding:0 18px}.screen{display:none}.screen.active{display:block}.heading{display:flex;justify-content:space-between;align-items:flex-end;gap:12px;margin:0 0 17px}.eyebrow{color:#9b7c3c;font-size:10px;font-weight:900;letter-spacing:1.3px}.heading h1{margin:3px 0;font-size:25px;color:var(--g)}.muted{font-size:13px;color:var(--muted);margin:0}.pill{font-size:11px;border:1px solid #d9e3da;background:#eef4ed;color:#42614f;border-radius:99px;padding:7px 11px;white-space:nowrap}
+.layout{display:grid;grid-template-columns:minmax(270px,.88fr) minmax(340px,1.12fr);gap:16px;align-items:start}.panel{background:#fff;border:1px solid var(--line);border-radius:19px;padding:19px;box-shadow:0 12px 32px #1530250d}.panel-title{display:flex;align-items:center;gap:11px;margin-bottom:13px}.icon{width:42px;height:42px;border-radius:13px;background:#edf3ed;display:grid;place-items:center;color:var(--g);font-size:21px}.panel h2{font-size:17px;margin:0 0 3px}.panel-title p{font-size:12px;color:var(--muted);margin:0}
+.camera{height:190px;margin:14px 0;border-radius:15px;background:radial-gradient(circle at 50% 45%,#2c5949,#102c25 78%);display:grid;place-items:center;position:relative;overflow:hidden;color:#fff}.camera:before,.camera:after{content:"";position:absolute;width:130px;height:130px;border:2px solid #d8bb6e88;border-radius:19px}.camera:after{width:96px;height:96px;border-color:#ffffff3a;border-radius:13px}.camera div{z-index:1;text-align:center;font-size:12px;color:#e7e9dd}.camera b{display:block;font-size:34px;color:var(--a)}
+input,select{width:100%;height:46px;border:1px solid #cbd6cd;border-radius:11px;padding:0 12px;background:#fff;font:inherit;margin-top:6px;color:var(--ink)}label{font-size:12px;font-weight:bold;color:#43584d;display:block;margin-top:12px}.manual{display:grid;grid-template-columns:1fr auto;gap:8px;align-items:end}.btn{min-height:44px;padding:10px 15px;border:0;border-radius:11px;background:var(--g);color:white;font:inherit;font-size:12px;font-weight:bold;cursor:pointer}.btn.gold{background:linear-gradient(135deg,#d7b96f,#b88f3c);color:#1d2b23}.btn.light{background:#edf2ed;color:var(--g);border:1px solid #d4dfd5}.btn-row{display:flex;gap:8px;margin-top:10px}.btn-row>*{flex:1}.status{background:#edf5ee;color:#245b3d;border:1px solid #d8e9dc;border-radius:11px;padding:10px 12px;font-size:12px;margin-top:12px}.member-empty{text-align:center;padding:38px 12px;color:#829187}.empty-icon{margin:auto auto 10px;width:60px;height:60px;border-radius:18px;background:#f1f4ef;display:grid;place-items:center;font-size:27px;color:#8b9a90}
+.matched{display:flex;align-items:center;gap:12px;padding-bottom:14px;border-bottom:1px solid var(--line)}.avatar{width:52px;height:52px;border-radius:17px;background:linear-gradient(145deg,#d9c38e,#b18b42);display:grid;place-items:center;font-size:20px;font-weight:900;color:var(--g)}.matched h3{margin:0;font-size:17px}.matched p{font-size:11px;color:var(--muted);margin:2px 0}.tag{margin-right:auto;background:#eef5ee;color:#276343;border-radius:30px;padding:5px 9px;font-size:10px}
+.progress-head{display:flex;justify-content:space-between;align-items:center;font-size:12px;margin:16px 0 9px}.progress-head strong{font-size:15px;color:var(--g)}.dots{display:grid;grid-template-columns:repeat(5,1fr);gap:9px;max-width:310px}.dot{aspect-ratio:1;border-radius:50%;border:1px solid #d8dfd8;background:#f5f7f3;display:grid;place-items:center;color:#9eaaa1;font-size:12px;font-weight:bold}.dot.filled{background:linear-gradient(145deg,#d9bd77,#b58e44);color:var(--g);border-color:#c5a45d}.meta{display:flex;justify-content:space-between;border-top:1px dashed #dce3dc;margin-top:15px;padding-top:12px;font-size:11px;color:var(--muted)}.action{margin-top:16px}.action label{margin-top:0}.action .btn{width:100%;margin-top:13px;min-height:50px;font-size:13px}.help{font-size:10px;color:#7b887f;margin-top:9px}
+.card-wrap{max-width:420px;margin:10px auto 30px}.digital-card{position:relative;overflow:hidden;isolation:isolate;color:white;border-radius:25px;padding:22px;background:linear-gradient(142deg,var(--g),#0e2a23 85%);box-shadow:0 22px 45px #173f3539;min-height:370px}.digital-card:before{content:"";position:absolute;z-index:-1;width:245px;height:245px;border:1px solid #c9a65b70;border-radius:50%;left:-92px;top:-114px;box-shadow:0 0 0 18px #c9a65b12,0 0 0 38px #c9a65b0a}.digital-card:after{content:"";position:absolute;z-index:-1;width:130px;height:130px;border:1px solid #ffffff20;border-radius:32px;right:-78px;bottom:-70px;transform:rotate(36deg)}
+.card-head{display:flex;align-items:center;justify-content:space-between;gap:10px}.business{display:flex;align-items:center;gap:10px}.logo{width:46px;height:46px;border-radius:14px;background:linear-gradient(145deg,#e1c67c,#b48d42);color:var(--g);display:grid;place-items:center;font-size:19px;font-weight:900}.business strong{font-size:15px;display:block}.business small{font-size:9px;color:#d2dfd7;letter-spacing:.7px}.state{font-size:10px;border:1px solid #ffffff42;background:#ffffff12;border-radius:30px;padding:5px 9px;color:#f3e5c0}.member-name{margin-top:22px}.member-name small{font-size:10px;color:#d2dfd7}.member-name strong{display:block;font-size:18px;margin-top:3px}.count{display:flex;align-items:baseline;gap:8px;margin-top:13px}.count strong{font-size:38px;color:#f0d58f;line-height:1}.count span{font-size:12px;color:#dce6e0}.stamp-caption{display:flex;justify-content:space-between;gap:8px;font-size:11px;color:#e2e9e4;margin:16px 0 9px}.card-dots{display:grid;grid-template-columns:repeat(10,1fr);gap:6px}.card-dot{aspect-ratio:1;border:1px solid #ffffff55;background:#ffffff0c;border-radius:50%;display:grid;place-items:center;color:#b8c7be;font-size:9px;font-weight:bold}.card-dot.filled{background:var(--a);border-color:var(--a);color:var(--g)}.track{height:5px;border-radius:20px;background:#ffffff26;margin-top:13px;overflow:hidden}.track span{height:100%;width:40%;display:block;background:linear-gradient(90deg,#dfc27b,var(--a));border-radius:20px}.card-lower{display:grid;grid-template-columns:1fr 94px;gap:12px;align-items:center;margin-top:14px}.card-note{font-size:10px;color:#d3ded7;line-height:1.8}.card-note b{display:block;color:#f0d58f;font-size:12px;margin-bottom:4px}.qr{width:94px;height:94px;background:#fff;border-radius:10px;padding:6px;display:grid;place-items:center;color:#23382c;font-size:9px;text-align:center}.qr svg{width:82px;height:82px}.card-foot{display:flex;justify-content:space-between;border-top:1px solid #ffffff2b;padding-top:11px;margin-top:15px;font-size:10px;color:#d4dfd7}.card-foot b{color:#f0d58f;letter-spacing:.4px}.wallet-buttons{display:grid;grid-template-columns:1fr 1fr;gap:9px;margin-top:13px}.wallet-buttons button{height:45px;border-radius:11px;border:1px solid #dfe5dd;font-size:11px;font-weight:bold}.wallet-buttons button:first-child{background:#fff;color:#18241f}.wallet-buttons button:last-child{background:#101513;color:#fff;border-color:#101513}.footnote{font-size:10px;color:#7b887f;margin:8px 3px}.design-note{max-width:420px;margin:0 auto 20px;text-align:center;color:var(--muted);font-size:12px}
+@media(max-width:760px){header{height:auto;min-height:64px;flex-wrap:wrap;padding:11px 13px}.tabs{width:100%}.tabs button{flex:1;padding:8px 6px}main{margin:20px auto;padding:0 13px}.layout{grid-template-columns:1fr}.heading{align-items:flex-start;flex-direction:column}.card-wrap{max-width:400px}}
+</style>
+</head>
+<body>
+<header><div class="brand"><span class="mark">P</span><div>POAC WALLET<small>معاينة تصميم دينا كورنر</small></div></div><nav class="tabs"><button class="active" data-screen="customer">كارت العميل</button><button data-screen="staff">صفحة الموظف</button></nav></header>
+<main>
+<section id="screen-customer" class="screen active">
+  <div class="heading"><div><span class="eyebrow">MY DIGITAL MEMBERSHIP</span><h1>بطاقة ولاء دينا كورنر</h1><p class="muted">بطاقة مستقلة للعميل، تعرض الزيارات العشر ورمز QR.</p></div><span class="pill">10 زيارات · نقطة لكل زيارة</span></div>
+  <div class="card-wrap">
+    <article class="digital-card">
+      <div class="card-head"><div class="business"><span class="logo">D</span><div><strong>Dina's Corner</strong><small>LOYALTY MEMBERSHIP · POAC</small></div></div><span class="state">عضوية نشطة</span></div>
+      <div class="member-name"><small>مرحباً بك</small><strong>سلمى أحمد</strong></div>
+      <div class="count"><strong id="count">4<small style="font-size:15px;color:#dce6e0">/10</small></strong><span>زيارة مسجلة</span></div>
+      <div class="stamp-caption"><span>تقدم الزيارات</span><b id="fraction">4 من 10</b></div>
+      <div class="card-dots" id="cardDots"></div>
+      <div class="track"><span id="trackFill"></span></div>
+      <div class="card-lower"><div class="card-note"><b>بطاقة الزيارات</b><span id="visitNote">باقي 6 زيارات لإكمال البطاقة.</span><br>أظهر رمز QR للموظف عند الزيارة.</div><div class="qr"><svg viewBox="0 0 21 21" aria-label="QR تجريبي للمعاينة"><rect width="21" height="21" fill="white"/><g fill="#173f35"><path d="M1 1h7v7H1zM13 1h7v7h-7zM1 13h7v7H1z"/><path d="M3 3h3v3H3zM15 3h3v3h-3zM3 15h3v3H3z" fill="white"/><path d="M4 4h1v1H4zM16 4h1v1h-1zM4 16h1v1H4z" fill="#173f35"/><path d="M10 1h2v2h-2zM9 5h2v2H9zM12 9h2v2h-2zM9 11h2v2H9zM14 12h2v2h-2zM10 15h2v2h-2zM13 17h2v2h-2zM17 10h3v2h-3zM18 14h2v2h-2zM9 19h2v1H9zM12 4h1v2h-1zM10 8h1v1h-1zM16 9h1v1h-1zM18 18h2v2h-2z"/></g></svg></div></div>
+      <div class="card-foot"><span>رقم العضوية</span><b dir="ltr">POAC-DINA-0142</b></div>
+    </article>
+    <div class="wallet-buttons"><button disabled>＋ Google Wallet</button><button disabled>＋ Apple Wallet</button></div>
+    <p class="footnote">الإضافة إلى المحافظ ستتفعّل بعد استكمال حسابات وموافقات Google وApple.</p>
+  </div>
+  <p class="design-note">هذه معاينة شكلية؛ رمز QR المعروض تجريبي ولا يربط بقاعدة البيانات.</p>
+</section>
+<section id="screen-staff" class="screen">
+  <div class="heading"><div><span class="eyebrow">STAFF OPERATIONS</span><h1>صفحة الموظف</h1><p class="muted">مسح بطاقة العميل وتسجيل زيارته من الفرع المحدد.</p></div><span class="pill">Dina's Corner · موظف</span></div>
+  <div class="layout">
+    <section class="panel">
+      <div class="panel-title"><span class="icon">⌗</span><div><h2>التعرّف على كارت العميل</h2><p>امسح QR أو أدخل الرمز يدوياً.</p></div></div>
+      <div class="camera"><div><b>▦</b>وجّه الكاميرا نحو رمز QR</div></div>
+      <div class="btn-row"><button class="btn gold">▣ تشغيل الكاميرا</button><button class="btn light">إدخال يدوي</button></div>
+      <label>رمز البطاقة أو QR</label><div class="manual"><input value="POAC-DEMO-QR" aria-label="رمز تجريبي"><button class="btn">بحث عن العميل</button></div>
+      <div class="status">تم العثور على العميل — بطاقة تجريبية للمعاينة.</div>
+    </section>
+    <section class="panel">
+      <div class="panel-title"><span class="icon">◎</span><div><h2>بيانات العضوية</h2><p>بيانات البطاقة بعد المسح.</p></div></div>
+      <div class="matched"><span class="avatar">س</span><div><h3>سلمى أحمد</h3><p>010 1234 5678</p><p>بطاقة POAC-DINA-0142</p></div><span class="tag">نشطة</span></div>
+      <div class="progress-head"><span>تقدم بطاقة الزيارات</span><strong id="staffCount">4 / 10</strong></div>
+      <div class="dots" id="staffDots"></div>
+      <div class="meta"><span>برنامج الولاء</span><b>زيارة واحدة = نقطة واحدة</b></div>
+      <div class="action"><label>الفرع الذي تمت فيه الزيارة</label><select id="branch"><option>فرع الاستاد</option><option>فرع علي مبارك</option><option>فرع التجمع</option></select><button class="btn gold" id="simulateVisit">＋ محاكاة تسجيل زيارة</button><p class="help">زر المعاينة يغيّر الشكل محلياً فقط ولا يسجل زيارة فعلية في Supabase.</p></div>
+    </section>
+  </div>
+</section>
+</main>
+<script>
+let visits=4;
+function dots(id,count,max){document.getElementById(id).innerHTML=Array.from({length:max},(_,i)=>`<span class="${i<count?'dot filled':'dot'}">${i<count?'✓':i+1}</span>`).join('')}
+function render(){dots('cardDots',visits,10);dots('staffDots',visits,10);document.getElementById('count').innerHTML=`${visits}<small style="font-size:15px;color:#dce6e0">/10</small>`;document.getElementById('fraction').textContent=`${visits} من 10`;document.getElementById('trackFill').style.width=`${visits*10}%`;document.getElementById('visitNote').textContent=visits>=10?'اكتملت الزيارات العشر. راجع الفرع لمعرفة المكافأة.':visits===0?'ابدأ رحلتك بأول زيارة إلى دينا.':`باقي ${10-visits} زيارات لإكمال البطاقة.`;document.getElementById('staffCount').textContent=`${visits} / 10`}
+document.querySelectorAll('[data-screen]').forEach(btn=>btn.addEventListener('click',()=>{document.querySelectorAll('[data-screen]').forEach(x=>x.classList.toggle('active',x===btn));document.querySelectorAll('.screen').forEach(x=>x.classList.toggle('active',x.id===`screen-${btn.dataset.screen}`));window.scrollTo({top:0,behavior:'smooth'})}));
+document.getElementById('simulateVisit').addEventListener('click',()=>{if(visits<10)visits++;render();});render();
+</script>
+</body></html>
