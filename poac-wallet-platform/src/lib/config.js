@@ -13,6 +13,7 @@ const schema = z.object({
   GOOGLE_WALLET_ISSUER_ID: z.string().optional(),
   GOOGLE_WALLET_SERVICE_ACCOUNT_JSON: z.string().optional(),
   GOOGLE_WALLET_SERVICE_ACCOUNT_FILE: z.string().optional(),
+  GOOGLE_WALLET_SERVICE_ACCOUNT_EMAIL: z.string().email().optional(),
   GOOGLE_WALLET_PROGRAM_LOGO: optionalUrl,
   GOOGLE_WALLET_ISSUER_NAME: z.string().default('POAC'),
   WALLET_ASSET_HOSTS: z.string().optional(),

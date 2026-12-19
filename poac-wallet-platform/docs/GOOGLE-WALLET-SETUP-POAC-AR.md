@@ -54,3 +54,7 @@ GOOGLE_WALLET_SERVICE_ACCOUNT_FILE=./secrets/google-wallet-service-account.json
 - تم ربط Issuer ID الذي زوّدنا به المستخدم في `.env.example`، وإضافة دعم قراءة ملف JSON محلي آمن دون كسر خيار متغير البيئة القديم.
 - لم يتم إصدار بطاقة حقيقية بعد؛ فهذا يتطلب ملف Service Account الفعلي، صلاحية Developer، شعار HTTPS، وبيئة خادم متاحة.
 - فحص الجاهزية يتحقق من صحة بنية بيانات الاعتماد محليًا، لكنه لا يثبت نجاح الاتصال بـ Google؛ نجاح الإصدار الفعلي يتأكد عند إنشاء Class/Object واستلام رابط الحفظ من Google API.
+
+## خيار الاستضافة الآمن: Cloud Run بدون ملف JSON
+
+عند استخدام Google Cloud Run، الأفضل تعيين حساب خدمة POAC كـ runtime service identity واستخدام Application Default Credentials بدلاً من تنزيل مفتاح JSON. نسخة Cloud Run المعدلة تدعم ذلك من خلال `GOOGLE_WALLET_SERVICE_ACCOUNT_EMAIL` وService Account Credentials API لتوقيع رابط Save to Google Wallet. راجع `docs/CLOUD-RUN-KEYLESS-AR.md` للتجهيز والصلاحيات المطلوبة. لا تضع ملف JSON أو مفاتيح Supabase في GitHub أو داخل صورة Docker.

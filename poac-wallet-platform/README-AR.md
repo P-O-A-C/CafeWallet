@@ -69,11 +69,13 @@ npm start
 
 1. افتح Google Pay & Wallet Business Console وأنشئ Issuer Account.
 2. فعّل Google Wallet REST API في Google Cloud.
-3. أنشئ Service Account ونزّل مفتاح JSON.
-4. أضف البريد الخاص بحساب الخدمة إلى Users في Wallet Console بصلاحية Developer.
-5. ضع JSON في `GOOGLE_WALLET_SERVICE_ACCOUNT_JSON` وضع رقم Issuer في `GOOGLE_WALLET_ISSUER_ID`.
+3. استخدم حساب خدمة مضافاً إلى Users في Wallet Console بصلاحية Developer.
+4. **عند النشر على Cloud Run، استخدم وضع Keyless الموصى به:** عيّن حساب الخدمة نفسه كـ Cloud Run service identity، وفعّل Service Account Credentials API، وامنح هوية التشغيل `roles/iam.serviceAccountTokenCreator` على مورد حساب الخدمة نفسه فقط. اضبط `GOOGLE_WALLET_SERVICE_ACCOUNT_EMAIL` و`GOOGLE_WALLET_ISSUER_ID`. لا تضع JSON في الحاوية أو متغيرات البيئة.
+5. **للتطوير المحلي فقط:** يمكن استخدام ملف JSON محفوظ خارج GitHub ومجلدات الواجهة، عبر `GOOGLE_WALLET_SERVICE_ACCOUNT_FILE`.
 6. وفر شعاراً عاماً على HTTPS بصيغة PNG وحدد `GOOGLE_WALLET_PROGRAM_LOGO`.
 7. أكمل مراجعة ونشر Class في Google قبل التشغيل العام. النظام ينشئ Class مستقلاً لكل شركة، وObject مستقلاً لكل عضوية.
+
+لخطوات Cloud Run التفصيلية راجع `poac-wallet-platform/docs/CLOUD-RUN-KEYLESS-AR.md`.
 
 روابط Google الرسمية:
 - https://pay.google.com/business/console/

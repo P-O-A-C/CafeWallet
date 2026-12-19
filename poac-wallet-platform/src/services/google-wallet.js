@@ -3,6 +3,8 @@ const fs = require('node:fs');
 const { signJwt, sha256 } = require('../lib/crypto');
 
 const WALLET_SCOPE = 'https://www.googleapis.com/auth/wallet_object.issuer';
+const CLOUD_PLATFORM_SCOPE = 'https://www.googleapis.com/auth/cloud-platform';
+const IAM_CREDENTIALS_BASE = 'https://iamcredentials.googleapis.com/v1';
 const API_BASE = 'https://walletobjects.googleapis.com/walletobjects/v1';
 
 function parseServiceAccount(config) {
@@ -46,14 +48,69 @@ function makeIds(issuerId, tenantId, membershipId) {
   };
 }
 
-async function getAccessToken(account) {
+function getGoogleWalletIdentity(config) {
+  const serviceAccountFile = config.googleWalletServiceAccountFile || config.GOOGLE_WALLET_SERVICE_ACCOUNT_FILE;
+  const serviceAccountJson = config.GOOGLE_WALLET_SERVICE_ACCOUNT_JSON;
+  const hasExplicitKey = Boolean(serviceAccountFile || serviceAccountJson);
+
+  if (hasExplicitKey) {
+    const account = parseServiceAccount(config);
+    return { account, serviceAccountEmail: account.client_email, authenticationMode: 'service-account-key' };
+  }
+
+  // Keyless production mode: Cloud Run supplies ADC from its attached service identity.
+  const email = String(config.GOOGLE_WALLET_SERVICE_ACCOUNT_EMAIL || '').trim();
+  if (!email || !/^\S+@\S+\.iam\.gserviceaccount\.com$/.test(email)) {
+    throw new Error('Google Wallet credentials are not configured. On Cloud Run, attach the Wallet service account and set GOOGLE_WALLET_SERVICE_ACCOUNT_EMAIL; locally, use a protected service-account file.');
+  }
+  if (!/^\d+$/.test(config.GOOGLE_WALLET_ISSUER_ID || '')) {
+    throw new Error('GOOGLE_WALLET_ISSUER_ID must be the numeric issuer ID from Google Wallet Console.');
+  }
+  return { account: null, serviceAccountEmail: email, authenticationMode: 'cloud-run-adc' };
+}
+
+async function createGoogleAuthClient(account) {
   const { GoogleAuth } = require('google-auth-library');
-  const auth = new GoogleAuth({ credentials: account, scopes: [WALLET_SCOPE] });
-  const client = await auth.getClient();
-  const result = await client.getAccessToken();
+  const options = { scopes: [WALLET_SCOPE, CLOUD_PLATFORM_SCOPE] };
+  if (account) options.credentials = account;
+  const auth = new GoogleAuth(options);
+  return auth.getClient();
+}
+
+async function getAccessToken(authClient) {
+  const result = await authClient.getAccessToken();
   const token = typeof result === 'string' ? result : result?.token;
   if (!token) throw new Error('Google did not return an access token.');
   return token;
+}
+
+async function signGoogleWalletJwt(payload, identity, authClient) {
+  // Local development can continue to use a protected JSON key. Production uses
+  // the Google-managed key through Service Account Credentials API (no key file).
+  if (identity.account?.private_key) return signJwt(payload, identity.account.private_key);
+
+  const url = `${IAM_CREDENTIALS_BASE}/projects/-/serviceAccounts/${encodeURIComponent(identity.serviceAccountEmail)}:signJwt`;
+  let response;
+  try {
+    response = await authClient.request({
+      url,
+      method: 'POST',
+      data: { payload: JSON.stringify(payload) }
+    });
+  } catch (error) {
+    const apiMessage = error?.response?.data?.error?.message || error.message;
+    throw new Error(`Google Wallet JWT signing failed. Check that the Service Account Credentials API is enabled and the Cloud Run identity has roles/iam.serviceAccountTokenCreator on the signing service account. Details: ${apiMessage}`);
+  }
+  const signedJwt = response?.data?.signedJwt;
+  if (!signedJwt || typeof signedJwt !== 'string') throw new Error('Google IAM Credentials API did not return a signed JWT.');
+  return signedJwt;
+}
+
+async function createGoogleWalletContext(config) {
+  const identity = getGoogleWalletIdentity(config);
+  const authClient = await createGoogleAuthClient(identity.account);
+  const token = await getAccessToken(authClient);
+  return { ...identity, authClient, token };
 }
 
 async function walletRequest(token, path, options = {}) {
@@ -103,8 +160,8 @@ async function ensureClass({ config, token, tenant, ids }) {
 }
 
 async function updateGoogleClass({ config, tenant }) {
-  const account = parseServiceAccount(config);
-  const token = await getAccessToken(account);
+  const authContext = await createGoogleWalletContext(config);
+  const token = authContext.token;
   const ids = makeIds(config.GOOGLE_WALLET_ISSUER_ID, tenant.id, 'class');
   const existing = await walletRequest(token, `/loyaltyClass/${encodeURIComponent(ids.classId)}`);
   const body = buildClassBody(config, tenant, ids.classId);
@@ -141,8 +198,8 @@ function buildLoyaltyObject({ ids, membership, customer, program }) {
 }
 
 async function createOrUpdateGooglePass({ config, tenant, membership, customer, program, walletCard }) {
-  const account = parseServiceAccount(config);
-  const token = await getAccessToken(account);
+  const authContext = await createGoogleWalletContext(config);
+  const token = authContext.token;
   const ids = makeIds(config.GOOGLE_WALLET_ISSUER_ID, tenant.id, membership.id);
   await ensureClass({ config, token, tenant, ids });
   const object = buildLoyaltyObject({ ids, membership, customer, program });
@@ -159,23 +216,25 @@ async function createOrUpdateGooglePass({ config, tenant, membership, customer, 
       })
     });
   }
-  const jwt = signJwt({
-    iss: account.client_email,
+  const savePayload = {
+    iss: authContext.serviceAccountEmail,
     aud: 'google',
     typ: 'savetowallet',
+    iat: Math.floor(Date.now() / 1000),
     origins: config.APP_URL ? [new URL(config.APP_URL).origin] : [],
     payload: { loyaltyObjects: [object] }
-  }, account.private_key);
+  };
+  const signedJwt = await signGoogleWalletJwt(savePayload, authContext, authContext.authClient);
   return {
     classId: ids.classId,
     objectId: ids.objectId,
-    saveUrl: `https://pay.google.com/gp/v/save/${jwt}`
+    saveUrl: `https://pay.google.com/gp/v/save/${signedJwt}`
   };
 }
 
 async function updateGooglePass({ config, tenant, membership, customer, program }) {
-  const account = parseServiceAccount(config);
-  const token = await getAccessToken(account);
+  const authContext = await createGoogleWalletContext(config);
+  const token = authContext.token;
   const ids = makeIds(config.GOOGLE_WALLET_ISSUER_ID, tenant.id, membership.id);
   const object = buildLoyaltyObject({ ids, membership, customer, program });
   const existing = await walletRequest(token, `/loyaltyObject/${encodeURIComponent(ids.objectId)}`);
@@ -196,11 +255,26 @@ async function updateGooglePass({ config, tenant, membership, customer, program 
 
 function googleReadiness(config) {
   try {
-    parseServiceAccount(config);
-    return { configured: true, issuerConfigured: true, serviceAccountConfigured: true };
+    const identity = getGoogleWalletIdentity(config);
+    return {
+      configured: true,
+      issuerConfigured: true,
+      serviceAccountConfigured: true,
+      authenticationMode: identity.authenticationMode
+    };
   } catch (error) {
     return { configured: false, reason: error.message };
   }
 }
 
-module.exports = { createOrUpdateGooglePass, updateGooglePass, updateGoogleClass, googleReadiness, makeIds, parseServiceAccount, buildLoyaltyObject };
+module.exports = {
+  createOrUpdateGooglePass,
+  updateGooglePass,
+  updateGoogleClass,
+  googleReadiness,
+  makeIds,
+  parseServiceAccount,
+  getGoogleWalletIdentity,
+  signGoogleWalletJwt,
+  buildLoyaltyObject
+};

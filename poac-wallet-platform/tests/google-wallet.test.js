@@ -86,3 +86,36 @@ test('Google Wallet can load the service-account JSON from a local secrets file'
     fs.rmSync(directory, { recursive: true, force: true });
   }
 });
+
+
+test('Google Wallet can be configured for keyless Cloud Run identity', () => {
+  const { googleReadiness, getGoogleWalletIdentity } = require('../src/services/google-wallet');
+  const config = {
+    GOOGLE_WALLET_ISSUER_ID: '3388000000023256268',
+    GOOGLE_WALLET_SERVICE_ACCOUNT_EMAIL: 'poac-wallet-sa@poac-wallet.iam.gserviceaccount.com'
+  };
+  const readiness = googleReadiness(config);
+  assert.equal(readiness.configured, true);
+  assert.equal(readiness.authenticationMode, 'cloud-run-adc');
+  assert.equal(getGoogleWalletIdentity(config).account, null);
+});
+
+test('Google Wallet keyless signing uses Service Account Credentials API', async () => {
+  const { signGoogleWalletJwt } = require('../src/services/google-wallet');
+  let requestSeen;
+  const authClient = {
+    async request(options) {
+      requestSeen = options;
+      return { data: { signedJwt: 'header.payload.signature' } };
+    }
+  };
+  const identity = {
+    account: null,
+    serviceAccountEmail: 'poac-wallet-sa@poac-wallet.iam.gserviceaccount.com'
+  };
+  const signed = await signGoogleWalletJwt({ iss: identity.serviceAccountEmail, aud: 'google' }, identity, authClient);
+  assert.equal(signed, 'header.payload.signature');
+  assert.match(requestSeen.url, /iamcredentials\.googleapis\.com\/v1\/projects\/-\/serviceAccounts\//);
+  assert.equal(requestSeen.method, 'POST');
+  assert.equal(JSON.parse(requestSeen.data.payload).aud, 'google');
+});
