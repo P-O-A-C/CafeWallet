@@ -16,7 +16,7 @@ function makeAppleWebService({ config, adminClient }) {
   }
 
   async function getPass(serialNumber) {
-    const { data, error } = await adminClient.from('wallet_cards').select('*').eq('apple_serial', serialNumber).maybeSingle();
+    const { data, error } = await adminClient.from('poac_wallet_cards').select('*').eq('apple_serial', serialNumber).maybeSingle();
     if (error) throw error;
     return data;
   }
@@ -42,18 +42,18 @@ function makeAppleWebService({ config, adminClient }) {
         return res.status(400).json({ error: 'A valid pushToken is required.' });
       }
       const deviceId = req.params.deviceLibraryIdentifier;
-      const { error: deviceError } = await adminClient.from('apple_devices').upsert({
+      const { error: deviceError } = await adminClient.from('poac_wallet_apple_devices').upsert({
         device_library_identifier: deviceId,
         push_token: pushToken,
         updated_at: new Date().toISOString()
       }, { onConflict: 'device_library_identifier' });
       if (deviceError) throw deviceError;
-      const { data: existing, error: lookupError } = await adminClient.from('apple_registrations')
+      const { data: existing, error: lookupError } = await adminClient.from('poac_wallet_apple_registrations')
         .select('serial_number').eq('device_library_identifier', deviceId)
         .eq('pass_type_identifier', passType).eq('serial_number', req.walletCard.apple_serial).maybeSingle();
       if (lookupError) throw lookupError;
       if (existing) return res.sendStatus(304);
-      const { error } = await adminClient.from('apple_registrations').insert({
+      const { error } = await adminClient.from('poac_wallet_apple_registrations').insert({
         device_library_identifier: deviceId,
         pass_type_identifier: passType,
         serial_number: req.walletCard.apple_serial
@@ -65,16 +65,16 @@ function makeAppleWebService({ config, adminClient }) {
 
   router.delete('/devices/:deviceLibraryIdentifier/registrations/:passTypeIdentifier/:serialNumber', authorizePass, async (req, res, next) => {
     try {
-      const { error } = await adminClient.from('apple_registrations').delete()
+      const { error } = await adminClient.from('poac_wallet_apple_registrations').delete()
         .eq('device_library_identifier', req.params.deviceLibraryIdentifier)
         .eq('pass_type_identifier', passType)
         .eq('serial_number', req.walletCard.apple_serial);
       if (error) throw error;
-      const { count, error: countError } = await adminClient.from('apple_registrations')
+      const { count, error: countError } = await adminClient.from('poac_wallet_apple_registrations')
         .select('*', { count: 'exact', head: true }).eq('device_library_identifier', req.params.deviceLibraryIdentifier);
       if (countError) throw countError;
       if (!count) {
-        const { error: deviceError } = await adminClient.from('apple_devices').delete()
+        const { error: deviceError } = await adminClient.from('poac_wallet_apple_devices').delete()
           .eq('device_library_identifier', req.params.deviceLibraryIdentifier);
         if (deviceError) throw deviceError;
       }
@@ -87,17 +87,17 @@ function makeAppleWebService({ config, adminClient }) {
       if (!passType || req.params.passTypeIdentifier !== passType) return res.sendStatus(404);
       const deviceId = req.params.deviceLibraryIdentifier;
       // Apple uses the device library identifier as the shared secret for this endpoint.
-      const { data: device, error: deviceError } = await adminClient.from('apple_devices')
+      const { data: device, error: deviceError } = await adminClient.from('poac_wallet_apple_devices')
         .select('device_library_identifier').eq('device_library_identifier', deviceId).maybeSingle();
       if (deviceError) throw deviceError;
       if (!device) return res.sendStatus(401);
-      const { data: regs, error } = await adminClient.from('apple_registrations')
+      const { data: regs, error } = await adminClient.from('poac_wallet_apple_registrations')
         .select('serial_number').eq('device_library_identifier', deviceId).eq('pass_type_identifier', passType);
       if (error) throw error;
       if (!regs?.length) return res.sendStatus(204);
       const serials = regs.map((item) => item.serial_number);
       const previous = req.query.passesUpdatedSince;
-      let query = adminClient.from('wallet_cards').select('apple_serial,apple_updated_at').in('apple_serial', serials);
+      let query = adminClient.from('poac_wallet_cards').select('apple_serial,apple_updated_at').in('apple_serial', serials);
       if (previous && /^\d+$/.test(String(previous))) {
         query = query.gt('apple_updated_at', new Date(Number(previous)).toISOString());
       }
@@ -110,12 +110,12 @@ function makeAppleWebService({ config, adminClient }) {
 
   router.get('/passes/:passTypeIdentifier/:serialNumber', authorizePass, async (req, res, next) => {
     try {
-      const { data: membership, error: membershipError } = await adminClient.from('memberships')
+      const { data: membership, error: membershipError } = await adminClient.from('poac_wallet_memberships')
         .select('*').eq('id', req.walletCard.membership_id).single();
       if (membershipError) throw membershipError;
       const [{ data: tenant, error: tenantError }, { data: customer, error: customerError }] = await Promise.all([
-        adminClient.from('tenants').select('*').eq('id', membership.tenant_id).single(),
-        adminClient.from('customers').select('*').eq('tenant_id', membership.tenant_id).eq('id', membership.customer_id).single()
+        adminClient.from('poac_wallet_tenants').select('*').eq('id', membership.tenant_id).single(),
+        adminClient.from('poac_wallet_customers').select('*').eq('tenant_id', membership.tenant_id).eq('id', membership.customer_id).single()
       ]);
       if (tenantError) throw tenantError;
       if (customerError) throw customerError;

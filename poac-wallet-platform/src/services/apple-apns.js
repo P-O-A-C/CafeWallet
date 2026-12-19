@@ -55,14 +55,14 @@ function sendWalletPush({ config, pushToken }) {
 
 async function notifyAppleDevices({ config, adminClient, serialNumber }) {
   const { data: registrations, error } = await adminClient
-    .from('apple_registrations')
+    .from('poac_wallet_apple_registrations')
     .select('device_library_identifier')
     .eq('serial_number', serialNumber);
   if (error) throw error;
   if (!registrations?.length) return { sent: 0, registered: 0 };
   const ids = [...new Set(registrations.map((row) => row.device_library_identifier))];
   const { data: devices, error: devicesError } = await adminClient
-    .from('apple_devices')
+    .from('poac_wallet_apple_devices')
     .select('push_token')
     .in('device_library_identifier', ids);
   if (devicesError) throw devicesError;
@@ -72,11 +72,11 @@ async function notifyAppleDevices({ config, adminClient, serialNumber }) {
     const result = results[index];
     if (result.status === 410 || /BadDeviceToken|Unregistered/.test(result.reason || '')) {
       const staleToken = devices[index].push_token;
-      const { data: matchingDevices } = await adminClient.from('apple_devices').select('device_library_identifier').eq('push_token', staleToken);
+      const { data: matchingDevices } = await adminClient.from('poac_wallet_apple_devices').select('device_library_identifier').eq('push_token', staleToken);
       const staleIds = (matchingDevices || []).map((item) => item.device_library_identifier);
       if (staleIds.length) {
-        await adminClient.from('apple_registrations').delete().in('device_library_identifier', staleIds);
-        await adminClient.from('apple_devices').delete().in('device_library_identifier', staleIds);
+        await adminClient.from('poac_wallet_apple_registrations').delete().in('device_library_identifier', staleIds);
+        await adminClient.from('poac_wallet_apple_devices').delete().in('device_library_identifier', staleIds);
       }
     }
   }

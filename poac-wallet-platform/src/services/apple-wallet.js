@@ -35,7 +35,7 @@ function verifyAppleAuthToken(config, serial, suppliedHash) {
   return safeEqualHex(expectedHash, suppliedHash || '');
 }
 
-async function createApplePass({ config, tenant, membership, customer, walletCard }) {
+async function createApplePass({ config, tenant, membership, customer, program, walletCard }) {
   const readiness = appleReadiness(config);
   if (!readiness.configured) {
     const error = new Error(`Apple Wallet signing is not configured. Missing: ${[...readiness.missing, ...readiness.missingFiles].join(', ')}`);
@@ -76,6 +76,10 @@ async function createApplePass({ config, tenant, membership, customer, walletCar
     modelBuffers['logo.png'] = bytes;
     modelBuffers['logo@2x.png'] = bytes;
   }
+  const isVisitProgram = program?.earn_mode === 'visit';
+  const primaryCardField = isVisitProgram
+    ? { key: 'visits', label: 'الزيارات', value: `${Number(membership.stamps_balance || 0)} / ${Number(program.max_stamps_per_card || 10)}` }
+    : { key: 'points', label: 'النقاط', value: Number(membership.points_balance || 0) };
   const pass = new PKPass(modelBuffers, certificates, {
     passTypeIdentifier: config.APPLE_PASS_TYPE_IDENTIFIER,
     teamIdentifier: config.APPLE_TEAM_IDENTIFIER,
@@ -89,7 +93,7 @@ async function createApplePass({ config, tenant, membership, customer, walletCar
     webServiceURL: config.APPLE_WEB_SERVICE_URL,
     authenticationToken: authToken,
     storeCard: {
-      primaryFields: [{ key: 'points', label: 'النقاط', value: Number(membership.points_balance || 0) }],
+      primaryFields: [primaryCardField],
       secondaryFields: [
         { key: 'member', label: 'العميل', value: customer.full_name },
         { key: 'card', label: 'رقم العضوية', value: membership.card_number }

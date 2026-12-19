@@ -1,14 +1,30 @@
 const crypto = require('node:crypto');
+const fs = require('node:fs');
 const { signJwt, sha256 } = require('../lib/crypto');
 
 const WALLET_SCOPE = 'https://www.googleapis.com/auth/wallet_object.issuer';
 const API_BASE = 'https://walletobjects.googleapis.com/walletobjects/v1';
 
 function parseServiceAccount(config) {
-  if (!config.GOOGLE_WALLET_SERVICE_ACCOUNT_JSON) throw new Error('Google Wallet service-account JSON is not configured.');
+  const serviceAccountFile = config.googleWalletServiceAccountFile || config.GOOGLE_WALLET_SERVICE_ACCOUNT_FILE;
+  const serviceAccountJson = config.GOOGLE_WALLET_SERVICE_ACCOUNT_JSON;
+  if (!serviceAccountFile && !serviceAccountJson) {
+    throw new Error('Google Wallet service-account JSON is not configured. Set GOOGLE_WALLET_SERVICE_ACCOUNT_FILE or GOOGLE_WALLET_SERVICE_ACCOUNT_JSON.');
+  }
+
+  let rawJson;
+  if (serviceAccountFile) {
+    try { rawJson = fs.readFileSync(serviceAccountFile, 'utf8'); }
+    catch (error) {
+      throw new Error(`Google Wallet service-account file could not be read: ${error.message}`);
+    }
+  } else {
+    rawJson = serviceAccountJson;
+  }
+
   let account;
-  try { account = JSON.parse(config.GOOGLE_WALLET_SERVICE_ACCOUNT_JSON); }
-  catch { throw new Error('GOOGLE_WALLET_SERVICE_ACCOUNT_JSON is not valid JSON.'); }
+  try { account = JSON.parse(rawJson); }
+  catch { throw new Error('Google Wallet service-account credentials are not valid JSON.'); }
   if (!account.client_email || !/^\S+@\S+\.\S+$/.test(account.client_email) || !account.private_key || !account.project_id) {
     throw new Error('Google service-account JSON must include project_id, a valid client_email and private_key.');
   }
@@ -100,7 +116,12 @@ async function updateGoogleClass({ config, tenant }) {
   return { updated: true };
 }
 
-function buildLoyaltyObject({ ids, membership, customer }) {
+function buildLoyaltyObject({ ids, membership, customer, program }) {
+  const isVisitProgram = program?.earn_mode === 'visit';
+  const cardBalance = isVisitProgram
+    ? `${Number(membership.stamps_balance || 0)} / ${Number(program.max_stamps_per_card || 10)}`
+    : String(membership.points_balance ?? 0);
+  const balanceLabel = isVisitProgram ? 'Visits' : 'Points';
   return {
     id: ids.objectId,
     classId: ids.classId,
@@ -108,8 +129,8 @@ function buildLoyaltyObject({ ids, membership, customer }) {
     accountId: String(membership.card_number),
     accountName: customer.full_name,
     loyaltyPoints: {
-      label: 'Points',
-      balance: { string: String(membership.points_balance ?? 0) }
+      label: balanceLabel,
+      balance: { string: cardBalance }
     },
     barcode: {
       type: 'QR_CODE',
@@ -119,12 +140,12 @@ function buildLoyaltyObject({ ids, membership, customer }) {
   };
 }
 
-async function createOrUpdateGooglePass({ config, tenant, membership, customer, walletCard }) {
+async function createOrUpdateGooglePass({ config, tenant, membership, customer, program, walletCard }) {
   const account = parseServiceAccount(config);
   const token = await getAccessToken(account);
   const ids = makeIds(config.GOOGLE_WALLET_ISSUER_ID, tenant.id, membership.id);
   await ensureClass({ config, token, tenant, ids });
-  const object = buildLoyaltyObject({ ids, membership, customer });
+  const object = buildLoyaltyObject({ ids, membership, customer, program });
   const existing = await walletRequest(token, `/loyaltyObject/${encodeURIComponent(ids.objectId)}`);
   if (existing.notFound) {
     await walletRequest(token, '/loyaltyObject', { method: 'POST', body: JSON.stringify(object) });
@@ -152,14 +173,14 @@ async function createOrUpdateGooglePass({ config, tenant, membership, customer, 
   };
 }
 
-async function updateGooglePass({ config, tenant, membership, customer }) {
+async function updateGooglePass({ config, tenant, membership, customer, program }) {
   const account = parseServiceAccount(config);
   const token = await getAccessToken(account);
   const ids = makeIds(config.GOOGLE_WALLET_ISSUER_ID, tenant.id, membership.id);
-  const object = buildLoyaltyObject({ ids, membership, customer });
+  const object = buildLoyaltyObject({ ids, membership, customer, program });
   const existing = await walletRequest(token, `/loyaltyObject/${encodeURIComponent(ids.objectId)}`);
   if (existing.notFound) {
-    await createOrUpdateGooglePass({ config, tenant, membership, customer, walletCard: null });
+    await createOrUpdateGooglePass({ config, tenant, membership, customer, program, walletCard: null });
     return { created: true };
   }
   await walletRequest(token, `/loyaltyObject/${encodeURIComponent(ids.objectId)}`, {
@@ -182,4 +203,4 @@ function googleReadiness(config) {
   }
 }
 
-module.exports = { createOrUpdateGooglePass, updateGooglePass, updateGoogleClass, googleReadiness, makeIds, parseServiceAccount };
+module.exports = { createOrUpdateGooglePass, updateGooglePass, updateGoogleClass, googleReadiness, makeIds, parseServiceAccount, buildLoyaltyObject };

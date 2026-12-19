@@ -28,7 +28,7 @@ function requireTenantRole(...roles) {
     if (!tenantId) return res.status(400).json({ error: 'x-poac-tenant-id is required.' });
     try {
       const { data, error } = await req.supabase
-        .from('tenant_members')
+        .from('poac_wallet_tenant_members')
         .select('tenant_id, role, status')
         .eq('tenant_id', tenantId)
         .eq('user_id', req.user.id)
@@ -39,12 +39,12 @@ function requireTenantRole(...roles) {
         return res.status(403).json({ error: 'You do not have permission for this business.' });
       }
       const { data: tenant, error: tenantError } = await req.supabase
-        .from('tenants').select('status').eq('id', tenantId).maybeSingle();
+        .from('poac_wallet_tenants').select('status').eq('id', tenantId).maybeSingle();
       if (tenantError) throw tenantError;
       if (!tenant || tenant.status !== 'active') {
         return res.status(403).json({ error: 'This business is suspended or unavailable.' });
       }
-      const { data: subscriptionActive, error: subscriptionError } = await req.supabase.rpc('is_tenant_subscription_active', { p_tenant_id: tenantId });
+      const { data: subscriptionActive, error: subscriptionError } = await req.supabase.rpc('poac_wallet_is_tenant_subscription_active', { p_tenant_id: tenantId });
       if (subscriptionError) throw subscriptionError;
       if (!subscriptionActive) return res.status(403).json({ error: 'This business subscription is not active. Contact POAC.' });
       req.tenantId = tenantId;

@@ -12,6 +12,7 @@ const schema = z.object({
   POAC_EDGE_TOKEN: z.string().optional(),
   GOOGLE_WALLET_ISSUER_ID: z.string().optional(),
   GOOGLE_WALLET_SERVICE_ACCOUNT_JSON: z.string().optional(),
+  GOOGLE_WALLET_SERVICE_ACCOUNT_FILE: z.string().optional(),
   GOOGLE_WALLET_PROGRAM_LOGO: optionalUrl,
   GOOGLE_WALLET_ISSUER_NAME: z.string().default('POAC'),
   WALLET_ASSET_HOSTS: z.string().optional(),
@@ -39,6 +40,9 @@ function loadConfig(env = process.env) {
   const value = parsed.data;
   return {
     ...value,
+    googleWalletServiceAccountFile: value.GOOGLE_WALLET_SERVICE_ACCOUNT_FILE
+      ? path.resolve(value.GOOGLE_WALLET_SERVICE_ACCOUNT_FILE)
+      : undefined,
     appleCertPaths: {
       wwdr: value.APPLE_WWDR_CERT_PATH && path.resolve(value.APPLE_WWDR_CERT_PATH),
       signerCert: value.APPLE_SIGNER_CERT_PATH && path.resolve(value.APPLE_SIGNER_CERT_PATH),
