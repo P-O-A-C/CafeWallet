@@ -1,4 +1,6 @@
 const express = require('express');
+const { randomBytes } = require('node:crypto');
+const { rateLimit } = require('express-rate-limit');
 const { requireSupabase, requireTenantRole } = require('../middleware/auth');
 const { appleReadiness, createApplePass } = require('../services/apple-wallet');
 const { googleReadiness, createOrUpdateGooglePass, updateGooglePass, updateGoogleClass } = require('../services/google-wallet');
@@ -8,6 +10,62 @@ const { loadMembershipContext, getOrCreateWalletCard, updateWalletCard } = requi
 function makeApiRouter({ config, adminClient }) {
   const router = express.Router();
   const auth = requireSupabase(config);
+  const publicEnrollmentLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 10, standardHeaders: 'draft-8', legacyHeaders: false, message: { error: 'محاولات تسجيل كثيرة. حاول مرة أخرى بعد قليل.' } });
+
+  // Public customer enrollment from a staff-generated, branch-specific QR code.
+  // No OTP is used; the phone number is treated as unverified contact information.
+  router.post('/public/enroll', publicEnrollmentLimiter, async (req, res, next) => {
+    try {
+      if (!adminClient) return res.status(503).json({ error: 'Customer enrollment is not configured on the server.' });
+      const { tenant_id, branch_id, program_id, full_name, phone, birth_date } = req.body || {};
+      const name = String(full_name || '').trim();
+      const normalizedPhone = String(phone || '').replace(/[\s().-]/g, '');
+      if (!tenant_id || !branch_id || !program_id) return res.status(400).json({ error: 'رابط التسجيل غير مكتمل. اطلب QR جديداً من الموظف.' });
+      if (name.length < 2 || name.length > 100) return res.status(400).json({ error: 'اكتب اسم العميل بشكل صحيح.' });
+      if (!/^\+?[0-9]{8,15}$/.test(normalizedPhone)) return res.status(400).json({ error: 'رقم الهاتف غير صحيح.' });
+      if (birth_date) {
+        const birth = new Date(`${birth_date}T00:00:00Z`);
+        const validDate = /^\d{4}-\d{2}-\d{2}$/.test(String(birth_date)) && !Number.isNaN(birth.getTime()) && birth.toISOString().slice(0, 10) === birth_date && birth <= new Date();
+        if (!validDate) return res.status(400).json({ error: 'تاريخ الميلاد غير صحيح.' });
+      }
+      const [{ data: tenant, error: tenantError }, { data: branch, error: branchError }, { data: program, error: programError }] = await Promise.all([
+        adminClient.from('poac_wallet_tenants').select('id,name,status').eq('id', tenant_id).maybeSingle(),
+        adminClient.from('poac_wallet_branches').select('id,tenant_id,is_active').eq('id', branch_id).eq('tenant_id', tenant_id).maybeSingle(),
+        adminClient.from('poac_wallet_loyalty_programs').select('id,tenant_id,name,earn_mode,max_stamps_per_card,is_active').eq('id', program_id).eq('tenant_id', tenant_id).maybeSingle()
+      ]);
+      if (tenantError) throw tenantError; if (branchError) throw branchError; if (programError) throw programError;
+      if (!tenant || tenant.status !== 'active' || !branch || !branch.is_active || !program || !program.is_active || program.earn_mode !== 'visit') {
+        return res.status(404).json({ error: 'رابط التسجيل غير صالح أو البرنامج غير متاح.' });
+      }
+      const { data: subscriptionActive, error: subscriptionError } = await adminClient.rpc('poac_wallet_is_tenant_subscription_active', { p_tenant_id: tenant_id });
+      if (subscriptionError) throw subscriptionError;
+      if (!subscriptionActive) return res.status(403).json({ error: 'برنامج الولاء غير متاح حالياً. راجع الموظف.' });
+      const { data: existing, error: existingError } = await adminClient.from('poac_wallet_customers')
+        .select('id').eq('tenant_id', tenant_id).eq('phone', normalizedPhone).maybeSingle();
+      if (existingError) throw existingError;
+      if (existing) return res.status(409).json({ error: 'رقم الهاتف مسجل بالفعل. اعرض كارتك الحالي على الموظف.' });
+
+      const { data: customer, error: customerError } = await adminClient.from('poac_wallet_customers').insert({
+        tenant_id, full_name: name, phone: normalizedPhone, birth_date: birth_date || null
+      }).select('id,full_name,phone,birth_date').single();
+      if (customerError) {
+        if (customerError.code === '23505') return res.status(409).json({ error: 'رقم الهاتف مسجل بالفعل. اعرض كارتك الحالي على الموظف.' });
+        throw customerError;
+      }
+      const cardNumber = `DC-${Date.now().toString(36).toUpperCase()}-${randomBytes(3).toString('hex').toUpperCase()}`;
+      const qrToken = randomBytes(32).toString('base64url');
+      const { data: membership, error: membershipError } = await adminClient.from('poac_wallet_memberships').insert({
+        tenant_id, program_id, customer_id: customer.id, card_number: cardNumber, qr_token: qrToken,
+        points_balance: 0, stamps_balance: 0, status: 'active'
+      }).select('id,card_number,qr_token,stamps_balance,status').single();
+      if (membershipError) {
+        await adminClient.from('poac_wallet_customers').delete().eq('id', customer.id).eq('tenant_id', tenant_id);
+        if (membershipError.code === '23505') return res.status(409).json({ error: 'هذا العميل لديه كارت مسجل بالفعل.' });
+        throw membershipError;
+      }
+      return res.status(201).json({ customer, membership, program: { name: program.name, max_stamps_per_card: program.max_stamps_per_card || 10 }, business_name: tenant.name });
+    } catch (error) { next(error); }
+  });
 
   router.get('/health', (req, res) => res.json({ ok: true, name: 'POAC WALLET API', version: '0.1.0' }));
   router.get('/wallet/status', (req, res) => res.json({

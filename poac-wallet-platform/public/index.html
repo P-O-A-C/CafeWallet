@@ -111,6 +111,7 @@
     .voucher-status{display:inline-flex;padding:4px 9px;border-radius:999px;background:#e7f3e9;color:#22613b;font-size:11px;font-weight:800}.voucher-status.used{background:#e8eaed;color:#505a63}.voucher-status.expired{background:#fff0e7;color:#9a4e22}
     @media print{body *{visibility:hidden!important}.voucher-ticket.print-voucher,.voucher-ticket.print-voucher *{visibility:visible!important}.voucher-ticket.print-voucher{position:absolute!important;left:0!important;top:0!important;width:100%!important;max-width:650px!important;box-shadow:none!important;border:2px dashed #173f35!important}.voucher-buttons{display:none!important}}
 
+    .enroll-qr-panel{margin:16px 0;padding:15px;border:1px dashed #c9d8ca;border-radius:16px;background:#f8faf7}.enroll-qr-panel h3{margin:0 0 4px;color:var(--green)}.enroll-qr-wrap{margin-top:12px;display:grid;justify-items:center;gap:9px}.enroll-qr-wrap canvas{max-width:100%;height:auto;background:#fff;padding:8px;border-radius:12px}.enroll-qr-wrap small{color:var(--muted);text-align:center}.enroll-qr-wrap input{direction:ltr;font-size:11px}.enroll-qr-wrap button{width:100%}
   </style>
 </head>
 <body>
@@ -144,6 +145,7 @@
       <section id="staffWorkspace" class="staff-layout">
         <div class="staff-scan-card">
           <div class="staff-card-heading"><span class="staff-icon">⌗</span><div><h2>التعرّف على كارت العميل</h2><p class="muted">امسح QR الموجود على كارت العميل أو أدخل الرمز يدوياً.</p></div></div>
+          <div class="enroll-qr-panel"><h3>تسجيل عميل جديد عبر QR</h3><p class="muted">اختر الفرع واعرض هذا الرمز للعميل لفتح صفحة التسجيل.</p><label for="enrollBranchSelect">فرع التسجيل</label><select id="enrollBranchSelect"><option value="">اختر الفرع لعرض QR التسجيل</option></select><div id="enrollQrWrap" class="hidden enroll-qr-wrap"><canvas id="enrollQrCanvas" width="210" height="210"></canvas><small>يمسح العميل الكود بكاميرا هاتفه لتسجيل بياناته وإنشاء كارت الولاء.</small><input id="enrollQrLink" readonly aria-label="رابط التسجيل"><button id="copyEnrollLinkBtn" type="button" class="secondary">نسخ رابط التسجيل</button></div><div id="enrollQrStatus" class="status hidden"></div></div>
           <div class="camera-stage" id="cameraPlaceholder"><div class="camera-placeholder"><b>▦</b>وجّه الكاميرا نحو رمز QR</div></div>
           <video id="qrVideo" class="hidden" playsinline></video>
           <div class="scan-actions"><button id="startScanBtn" class="gold">▣ تشغيل الكاميرا</button><button id="stopScanBtn" class="secondary hidden">إيقاف الكاميرا</button></div>

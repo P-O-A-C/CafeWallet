@@ -1,5 +1,6 @@
 import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm';
 
+const API_BASE = (window.POAC_API_BASE || (location.hostname.endsWith('github.io') ? 'https://cafewallet-80xbv1d6.back4.app' : location.origin)).replace(/\/+$/, '');
 const $ = (id) => document.getElementById(id);
 let supabase;
 let session;
@@ -21,7 +22,7 @@ async function api(path, options = {}) {
   if (session?.access_token) headers.set('Authorization', `Bearer ${session.access_token}`);
   if (activeTenant) headers.set('x-poac-tenant-id', activeTenant);
   if (options.body && !headers.has('Content-Type')) headers.set('Content-Type', 'application/json');
-  const response = await fetch(`/api${path}`, { ...options, headers });
+  const response = await fetch(`${API_BASE}/api${path}`, { ...options, headers });
   const type = response.headers.get('content-type') || '';
   const payload = type.includes('application/json') ? await response.json() : await response.text();
   if (!response.ok) throw new Error(payload?.error || `HTTP ${response.status}`);
@@ -228,7 +229,10 @@ async function loadTenant(tenantId) {
   $('rewardPanel')?.classList.toggle('hidden', visitMode);
   const previousBranch = $('visitBranchSelect').value;
   $('visitBranchSelect').innerHTML = '<option value="">اختر الفرع</option>' + (branches.branches || []).map((branch) => `<option value="${esc(branch.id)}">${esc(branch.name)}</option>`).join('');
+  $('enrollBranchSelect').innerHTML = '<option value="">اختر الفرع لعرض QR التسجيل</option>' + (branches.branches || []).map((branch) => `<option value="${esc(branch.id)}">${esc(branch.name)}</option>`).join('');
+  $('enrollQrWrap').classList.add('hidden');
   if ((branches.branches || []).some((branch) => branch.id === previousBranch)) $('visitBranchSelect').value = previousBranch;
+  await renderEnrollmentQr();
   $('staffActionTitle').textContent = visitMode ? 'تسجيل الزيارة' : 'تسجيل عملية البيع';
   $('staffActionDescription').textContent = visitMode
     ? `كل زيارة تمنح العميل ${Number(activeProgram?.stamps_per_visit || 1)} نقطة زيارة، والبطاقة تكتمل عند ${Number(activeProgram?.max_stamps_per_card || 10)} زيارات.`
@@ -303,6 +307,28 @@ async function lookupStaffQr(token) {
   showStatus('scanStatus', `تم العثور على ${m.customer?.full_name || 'العميل'} · البطاقة ${m.card_number} · ${balanceText}.`);
   return m;
 }
+
+async function renderEnrollmentQr() {
+  const branchId = $('enrollBranchSelect')?.value;
+  const canvas = $('enrollQrCanvas');
+  const programId = activeProgram?.id;
+  if (!branchId || !programId || !activeTenant || activeProgram?.earn_mode !== 'visit') {
+    $('enrollQrWrap').classList.add('hidden');
+    return;
+  }
+  const url = new URL(`${API_BASE}/enroll.html`);
+  url.searchParams.set('tenant', activeTenant);
+  url.searchParams.set('branch', branchId);
+  url.searchParams.set('program', programId);
+  $('enrollQrWrap').classList.remove('hidden');
+  $('enrollQrLink').value = url.toString();
+  if (window.QRCode?.toCanvas) await window.QRCode.toCanvas(canvas, url.toString(), { width: 210, margin: 2, errorCorrectionLevel: 'M', color: { dark: '#173f35', light: '#ffffff' } });
+}
+$('enrollBranchSelect').addEventListener('change', () => { $('visitBranchSelect').value = $('enrollBranchSelect').value; renderEnrollmentQr().catch((error) => showStatus('enrollQrStatus', error.message, true)); });
+$('copyEnrollLinkBtn').addEventListener('click', async () => {
+  try { await navigator.clipboard.writeText($('enrollQrLink').value); showStatus('enrollQrStatus', 'تم نسخ رابط تسجيل العميل.'); }
+  catch { showStatus('enrollQrStatus', 'تعذر النسخ تلقائياً. يمكنك تحديد الرابط ونسخه.', true); }
+});
 
 $('refreshTenantsBtn').addEventListener('click', loadPlatformTenants);
 $('saveBrandingBtn').addEventListener('click', saveBranding);
@@ -557,12 +583,12 @@ document.addEventListener('click', async (event) => {
     if (saveSubscription) { const status = document.querySelector(`[data-subscription-status="${CSS.escape(saveSubscription.dataset.saveSubscription)}"]`).value; await api(`/platform/subscriptions/${saveSubscription.dataset.saveSubscription}`,{method:'PATCH',body:JSON.stringify({status})}); await loadPlatformTenants(); }
     if (teamUser) { await api(`/business/team/${teamUser.dataset.teamUser}`,{method:'PATCH',body:JSON.stringify({status:teamUser.dataset.nextStatus})}); await loadTeam(); }
     if (google) { const result=await api(`/wallet/${google.dataset.customerGoogle}/google-link`); location.href = result.saveUrl; }
-    if (apple) { const response=await fetch(`/api/wallet/${apple.dataset.customerApple}/apple-pass`,{headers:{Authorization:`Bearer ${session.access_token}`}}); if(!response.ok) throw new Error((await response.json()).error || 'Apple pass failed'); const blob=await response.blob(); const url=URL.createObjectURL(blob); const a=document.createElement('a');a.href=url;a.download='POAC-WALLET.pkpass';a.click();setTimeout(()=>URL.revokeObjectURL(url),1500); }
+    if (apple) { const response=await fetch(`${API_BASE}/api/wallet/${apple.dataset.customerApple}/apple-pass`,{headers:{Authorization:`Bearer ${session.access_token}`}}); if(!response.ok) throw new Error((await response.json()).error || 'Apple pass failed'); const blob=await response.blob(); const url=URL.createObjectURL(blob); const a=document.createElement('a');a.href=url;a.download='POAC-WALLET.pkpass';a.click();setTimeout(()=>URL.revokeObjectURL(url),1500); }
   } catch(error) { showStatus('appStatus',error.message,true); }
 });
 
 async function init() {
-  const response = await fetch('/public-config');
+  const response = await fetch(`${API_BASE}/public-config`);
   const cfg = await response.json();
   if (!cfg.supabaseUrl || !cfg.supabaseAnonKey) { showStatus('loginStatus','أكمل إعداد SUPABASE_URL وSUPABASE_ANON_KEY في ملف البيئة ثم أعد تشغيل الخادم.',true); return; }
   supabase = createClient(cfg.supabaseUrl,cfg.supabaseAnonKey);
