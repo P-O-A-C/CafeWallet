@@ -29,18 +29,26 @@ app.use(helmet({
     }
   }
 }));
-const allowedOrigins = new Set([
-  ...config.corsOrigins,
-  'https://p-o-a-c.github.io',
-  ...(config.APP_URL ? [new URL(config.APP_URL).origin] : [])
-]);
-app.use(cors({ origin(origin, callback) {
-  if (!origin) return callback(null, true);
-  let normalizedOrigin;
-  try { normalizedOrigin = new URL(origin).origin; } catch { return callback(new Error('Invalid request origin.')); }
-  if (allowedOrigins.has(normalizedOrigin)) return callback(null, true);
-  return callback(new Error(`Origin is not allowed by CORS: ${normalizedOrigin}`));
-}, credentials: true, methods: ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'], allowedHeaders: ['Content-Type', 'Authorization', 'x-poac-tenant-id'] }));
+const corsOptions = {
+  origin(origin, callback) {
+    if (!origin || config.corsOrigins.includes(origin)) return callback(null, true);
+    return callback(new Error('Origin is not allowed by CORS.'));
+  },
+  credentials: true
+};
+// Same-origin requests do not need CORS. Bypass the allow-list for the exact
+// origin serving this request (important when the app itself is hosted on Back4app).
+app.use((req, res, next) => {
+  const origin = req.get('origin');
+  if (!origin) return next();
+  try {
+    const parsed = new URL(origin);
+    const requestHost = req.get('host');
+    const requestProtocol = req.protocol;
+    if (parsed.host === requestHost && parsed.protocol === `${requestProtocol}:`) return next();
+  } catch {}
+  return cors(corsOptions)(req, res, next);
+});
 app.use(express.json({ limit: '256kb' }));
 app.use(express.urlencoded({ extended: false, limit: '32kb' }));
 
