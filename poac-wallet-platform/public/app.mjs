@@ -14,6 +14,7 @@ let selectedStaffMembership = null;
 let latestIssuedVoucher = null;
 let pendingVisitRedeemKey = null;
 let pendingVisitRedeemIdentity = null;
+let phoneAuthMode = 'signup';
 
 async function api(path, options = {}) {
   const headers = new Headers(options.headers || {});
@@ -34,9 +35,10 @@ function esc(value) { return String(value ?? '').replace(/[&<>"']/g, (c) => ({'&
 async function refreshMe() {
   me = await api('/me');
   $('loginPanel').classList.add('hidden'); $('appPanel').classList.remove('hidden');
-  $('headerUser').textContent = me.user.email || '';
-  $('currentUserChip').textContent = me.user.email || 'حساب مسجل';
-  $('userSummary').textContent = `مرحباً ${me.profile?.full_name || me.user.email} — ${me.businesses.length} شركة مرتبطة بحسابك`;
+  const accountPhone = me.user.phone || me.profile?.phone || '';
+  $('headerUser').textContent = accountPhone;
+  $('currentUserChip').textContent = accountPhone || 'حساب موثق';
+  $('userSummary').textContent = `مرحباً ${me.profile?.full_name || accountPhone || 'بك'} — ${me.businesses.length} شركة مرتبطة بحسابك`;
   if (me.platformRole === 'super_admin') { $('platformPanel').classList.remove('hidden'); await loadPlatformTenants(); }
   $('tenantAccessPanel').classList.toggle('hidden', !me.businesses.length);
   const select = $('tenantSelect');
@@ -354,35 +356,52 @@ $('startScanBtn').addEventListener('click', async () => {
 });
 $('stopScanBtn').addEventListener('click', stopQrCamera);
 
+function setPhoneAuthMode(mode) {
+  phoneAuthMode = mode;
+  const signup = mode === 'signup';
+  $('phoneAuthTitle').textContent = signup ? 'إنشاء حساب جديد برقم الهاتف' : 'تسجيل الدخول برقم الهاتف';
+  $('phoneAuthHint').textContent = signup
+    ? 'أدخل رقم هاتفك بصيغة دولية. سنرسل لك رمز تحقق لتأكيد الرقم وإنشاء حسابك.'
+    : 'أدخل رقم الهاتف المسجل مسبقاً، ثم أدخل رمز التحقق المرسل إليك.';
+  $('sendOtpBtn').textContent = signup ? 'إرسال رمز التحقق وإنشاء الحساب' : 'إرسال رمز التحقق';
+  $('phoneSignupModeBtn').classList.toggle('secondary', !signup);
+  $('phoneLoginModeBtn').classList.toggle('secondary', signup);
+  hideStatus('loginStatus');
+}
+$('phoneSignupModeBtn').addEventListener('click', () => setPhoneAuthMode('signup'));
+$('phoneLoginModeBtn').addEventListener('click', () => setPhoneAuthMode('login'));
 $('sendOtpBtn').addEventListener('click', async () => {
   try {
     const phone = $('phoneLogin').value.trim();
-    if (!phone.startsWith('+')) throw new Error('اكتب رقم الهاتف بصيغة دولية، مثل +20.');
-    const { error } = await supabase.auth.signInWithOtp({ phone });
+    if (!/^\+[1-9]\d{7,14}$/.test(phone)) throw new Error('اكتب رقم الهاتف بالصيغة الدولية، مثال: +201xxxxxxxxx');
+    const { error } = await supabase.auth.signInWithOtp({ phone, options: { shouldCreateUser: phoneAuthMode === 'signup' } });
     if (error) throw error;
-    showStatus('loginStatus','تم إرسال رمز التحقق إذا كان مزود SMS مضبوطاً في Supabase.');
+    showStatus('loginStatus', phoneAuthMode === 'signup'
+      ? 'تم إرسال رمز التحقق. أدخل الرمز لإكمال إنشاء حسابك.'
+      : 'تم إرسال رمز التحقق إذا كان الرقم مسجلاً ومزود SMS مضبوطاً في Supabase.');
   } catch (error) { showStatus('loginStatus',error.message,true); }
 });
 $('verifyOtpBtn').addEventListener('click', async () => {
   try {
     const phone = $('phoneLogin').value.trim();
     const token = $('phoneOtp').value.trim();
+    if (!/^\+[1-9]\d{7,14}$/.test(phone)) throw new Error('اكتب رقم الهاتف بالصيغة الدولية أولاً.');
+    if (!token) throw new Error('أدخل رمز التحقق المرسل إليك.');
     const { data, error } = await supabase.auth.verifyOtp({ phone, token, type: 'sms' });
     if (error) throw error;
     session = data.session;
-    const claim = await api('/customer/claim-memberships',{method:'POST',body:JSON.stringify({})});
+    let linkedMemberships = 0;
+    try {
+      const claim = await api('/customer/claim-memberships',{method:'POST',body:JSON.stringify({})});
+      linkedMemberships = claim.linkedMemberships || 0;
+    } catch (claimError) {
+      if (!/not found|404/i.test(claimError.message)) throw claimError;
+    }
     await refreshMe();
-    showStatus('appStatus',`تم تسجيل الدخول وربط ${claim.linkedMemberships} عضوية برقم الهاتف الموثق.`);
+    showStatus('appStatus',`تم التحقق من رقم الهاتف والدخول بنجاح. العضويات المرتبطة: ${linkedMemberships}.`);
   } catch (error) { showStatus('loginStatus',error.message,true); }
 });
-$('loginBtn').addEventListener('click', async () => {
-  try {
-    showStatus('loginStatus','جارٍ تسجيل الدخول...');
-    const { data, error } = await supabase.auth.signInWithPassword({ email: $('email').value.trim(), password: $('password').value });
-    if (error) throw error;
-    session = data.session; await refreshMe(); hideStatus('loginStatus');
-  } catch (error) { showStatus('loginStatus', error.message, true); }
-});
+
 $('logoutBtn').addEventListener('click', async () => { stopQrCamera(); await supabase.auth.signOut(); session = null; location.reload(); });
 $('refreshCustomerCardsBtn').addEventListener('click', async () => { await loadCustomerMemberships(); });
 $('tenantSelect').addEventListener('change', async (event) => {

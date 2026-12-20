@@ -26,7 +26,7 @@ function makeApiRouter({ config, adminClient }) {
       ]);
       if (profileError) throw profileError;
       if (membersError) throw membersError;
-      return res.json({ user: { id: req.user.id, email: req.user.email }, profile, businesses: memberships || [], platformRole: platformAdmin?.role || null });
+      return res.json({ user: { id: req.user.id, phone: req.user.phone || null }, profile, businesses: memberships || [], platformRole: platformAdmin?.role || null });
     } catch (error) { next(error); }
   });
 
