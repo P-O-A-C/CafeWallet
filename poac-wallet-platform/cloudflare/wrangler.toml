@@ -1,8 +1,13 @@
-name = "poac-wallet-edge"
+name = "loyalty-wallet"
 main = "worker.js"
 compatibility_date = "2026-12-16"
 workers_dev = true
 
-# Set secrets separately:
-# wrangler secret put POAC_API_ORIGIN
-# wrangler secret put POAC_EDGE_TOKEN
+[assets]
+directory = "../public"
+binding = "ASSETS"
+run_worker_first = ["/api/*", "/v1/*", "/public-config", "/health"]
+
+# Add these as Worker secrets (never commit them):
+# npx wrangler secret put POAC_API_ORIGIN
+# npx wrangler secret put POAC_EDGE_TOKEN
