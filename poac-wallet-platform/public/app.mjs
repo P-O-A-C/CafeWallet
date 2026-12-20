@@ -1,6 +1,6 @@
 import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm';
 
-const API_BASE = (window.POAC_API_BASE || (location.hostname.endsWith('github.io') ? 'https://cafewallet-80g7zmgp.back4.app' : location.origin)).replace(/\/+$/, '');
+const API_BASE = (window.POAC_API_BASE || (location.hostname.endsWith('github.io') ? 'https://cafewallet-91d59bjl.back4.app' : location.origin)).replace(/\/+$/, '');
 const $ = (id) => document.getElementById(id);
 let supabase;
 let session;
@@ -563,17 +563,32 @@ $('startScanBtn').addEventListener('click', async () => {
 });
 $('stopScanBtn').addEventListener('click', () => { stopQrCamera(); });
 
-$('loginBtn')?.addEventListener('click', async () => {
+async function submitLogin() {
+  const button = $('loginBtn');
   try {
+    if (!supabase) throw new Error('خدمة الدخول لم تجهز بعد. أعد تحميل الصفحة بعد التأكد من اتصال السيرفر.');
+    const email = $('email').value.trim();
+    const password = $('password').value;
+    if (!email || !password) throw new Error('اكتب البريد الإلكتروني وكلمة المرور أولاً.');
+    button.disabled = true;
+    button.textContent = 'جارٍ التحقق من بيانات الدخول...';
     showStatus('loginStatus', 'جارٍ تسجيل الدخول...');
-    if (!supabase) throw new Error('خدمة الدخول لم تجهز بعد. أعد تحميل الصفحة.');
-    const { data, error } = await supabase.auth.signInWithPassword({ email: $('email').value.trim(), password: $('password').value });
+    const { data, error } = await supabase.auth.signInWithPassword({ email, password });
     if (error) throw error;
+    if (!data?.session?.access_token) throw new Error('تم قبول الطلب لكن لم يتم إنشاء جلسة دخول. حاول مرة أخرى.');
     session = data.session;
     await refreshMe();
     hideStatus('loginStatus');
-  } catch (error) { showStatus('loginStatus', error.message, true); }
-});
+  } catch (error) {
+    showStatus('loginStatus', error?.message || 'تعذر تسجيل الدخول. راجع اتصال الشبكة وحاول مرة أخرى.', true);
+  } finally {
+    button.disabled = false;
+    button.textContent = 'دخول إلى الحساب';
+  }
+}
+$('loginBtn')?.addEventListener('click', submitLogin);
+$('email')?.addEventListener('keydown', (event) => { if (event.key === 'Enter') submitLogin(); });
+$('password')?.addEventListener('keydown', (event) => { if (event.key === 'Enter') submitLogin(); });
 
 $('logoutBtn').addEventListener('click', async () => { stopQrCamera(); await supabase.auth.signOut(); session = null; location.reload(); });
 $('refreshCustomerCardsBtn').addEventListener('click', async () => { await loadCustomerMemberships(); });
@@ -735,11 +750,13 @@ document.addEventListener('click', async (event) => {
 });
 
 async function init() {
+  showStatus('loginStatus', 'جارٍ الاتصال بخدمة الدخول...');
   let response = await fetch(`${API_BASE}/api/public-config`, { cache: 'no-store' });
   if (response.status === 404) response = await fetch(`${API_BASE}/public-config`, { cache: 'no-store' });
   const cfg = await response.json();
   if (!cfg.supabaseUrl || !cfg.supabaseAnonKey) { showStatus('loginStatus','أكمل إعداد SUPABASE_URL وSUPABASE_ANON_KEY في ملف البيئة ثم أعد تشغيل الخادم.',true); return; }
   supabase = createClient(cfg.supabaseUrl,cfg.supabaseAnonKey);
+  hideStatus('loginStatus');
   const { data } = await supabase.auth.getSession();
   session = data.session;
   if (session) { try { await refreshMe(); } catch (error) { showStatus('appStatus',error.message,true); } }
