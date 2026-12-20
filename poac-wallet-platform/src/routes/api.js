@@ -136,6 +136,71 @@ function makeApiRouter({ config, adminClient }) {
     } catch (error) { next(error); }
   });
 
+  // A platform super admin may assign an existing account to a business as Staff.
+  // Existing Owner/Manager roles are protected from accidental demotion.
+  router.post('/platform/tenants/:tenantId/staff', auth, async (req, res, next) => {
+    try {
+      const { data: platformAdmin, error: checkError } = await req.supabase.from('poac_wallet_platform_admins')
+        .select('role').eq('user_id', req.user.id).maybeSingle();
+      if (checkError) throw checkError;
+      if (!platformAdmin || platformAdmin.role !== 'super_admin') return res.sendStatus(403);
+      if (!adminClient) return res.status(503).json({ error: 'Supabase service role key is not configured.' });
+
+      const tenantId = req.params.tenantId;
+      const email = String(req.body?.email || '').trim().toLowerCase();
+      const useCurrentAccount = req.body?.use_current_account === true && !email;
+      if (!useCurrentAccount && !/^\S+@\S+\.\S+$/.test(email)) {
+        return res.status(400).json({ error: 'اكتب بريد حساب الموظف أو اختر تعيين الحساب الحالي.' });
+      }
+
+      const { data: tenant, error: tenantError } = await adminClient.from('poac_wallet_tenants')
+        .select('id,name,status').eq('id', tenantId).maybeSingle();
+      if (tenantError) throw tenantError;
+      if (!tenant || tenant.status !== 'active') return res.status(404).json({ error: 'الشركة غير موجودة أو غير مفعّلة.' });
+
+      let targetUser = req.user;
+      if (!useCurrentAccount) {
+        let found = null;
+        for (let page = 1; page <= 20 && !found; page += 1) {
+          const { data, error } = await adminClient.auth.admin.listUsers({ page, perPage: 1000 });
+          if (error) throw error;
+          const users = data?.users || [];
+          found = users.find((user) => String(user.email || '').toLowerCase() === email) || null;
+          if (users.length < 1000) break;
+        }
+        if (!found) return res.status(404).json({ error: 'لا يوجد حساب مسجل بهذا البريد. أنشئ حساب مصطفى أولاً ثم أعد تعيين الصلاحية.' });
+        targetUser = found;
+      }
+
+      const { data: currentMember, error: currentMemberError } = await adminClient.from('poac_wallet_tenant_members')
+        .select('user_id,role,status').eq('tenant_id', tenantId).eq('user_id', targetUser.id).maybeSingle();
+      if (currentMemberError) throw currentMemberError;
+      if (currentMember && ['owner','manager'].includes(currentMember.role)) {
+        return res.status(409).json({ error: `هذا الحساب لديه بالفعل صلاحية ${currentMember.role}، ولم يتم تغييرها.` });
+      }
+
+      const { data: member, error: memberError } = await adminClient.from('poac_wallet_tenant_members').upsert({
+        tenant_id: tenantId, user_id: targetUser.id, role: 'staff', status: 'active'
+      }, { onConflict: 'tenant_id,user_id' }).select('tenant_id,user_id,role,status,created_at').single();
+      if (memberError) throw memberError;
+
+      const targetEmail = targetUser.email || email || null;
+      const { error: auditError } = await adminClient.from('poac_wallet_audit_logs').insert({
+        tenant_id: tenantId, actor_user_id: req.user.id, action: 'team.member_assigned_staff',
+        entity_type: 'tenant_member', entity_id: targetUser.id,
+        metadata: { role: 'staff', email: targetEmail, assigned_current_account: targetUser.id === req.user.id }
+      });
+      // Assignment is already committed; do not report failure solely because audit logging failed.
+      if (auditError) console.error('[POAC WALLET] Staff assignment audit log failed:', auditError.message);
+
+      return res.status(200).json({
+        tenant: { id: tenant.id, name: tenant.name },
+        member: { ...member, email: targetEmail },
+        assignedCurrentUser: targetUser.id === req.user.id
+      });
+    } catch (error) { next(error); }
+  });
+
   router.get('/business/summary', auth, requireTenantRole('owner','manager','staff','cashier','analyst'), async (req, res, next) => {
     try {
       const [customers, memberships, branches, rewards] = await Promise.all([
@@ -536,6 +601,65 @@ function makeApiRouter({ config, adminClient }) {
     }
     return results;
   }
+
+  // Tenant-scoped visit ledger for the employee workspace. Customer details and balances
+  // are fetched through the authenticated tenant-scoped client so existing RLS remains active.
+  router.get('/staff/visit-history', auth, requireTenantRole('owner','manager','staff','cashier'), async (req, res, next) => {
+    try {
+      const requestedLimit = Number.parseInt(String(req.query.limit || '250'), 10);
+      const limit = Number.isFinite(requestedLimit) ? Math.max(1, Math.min(500, requestedLimit)) : 250;
+      let visitsQuery = req.supabase.from('poac_wallet_visit_stamps')
+        .select('id,membership_id,branch_id,stamp_number,stamps_added,created_at,card_cycle')
+        .eq('tenant_id', req.tenantId)
+        .order('created_at', { ascending: false })
+        .limit(limit);
+      const branchId = String(req.query.branch_id || '').trim();
+      if (branchId) visitsQuery = visitsQuery.eq('branch_id', branchId);
+      const { data: visitRows, error: visitsError } = await visitsQuery;
+      if (visitsError) throw visitsError;
+      if (!visitRows?.length) return res.json({ visits: [], limit });
+
+      const membershipIds = [...new Set(visitRows.map((row) => row.membership_id).filter(Boolean))];
+      const branchIds = [...new Set(visitRows.map((row) => row.branch_id).filter(Boolean))];
+      const { data: memberships, error: membershipsError } = await req.supabase.from('poac_wallet_memberships')
+        .select('id,customer_id,program_id,points_balance,stamps_balance,card_number')
+        .eq('tenant_id', req.tenantId).in('id', membershipIds);
+      if (membershipsError) throw membershipsError;
+      const customerIds = [...new Set((memberships || []).map((row) => row.customer_id).filter(Boolean))];
+      const programIds = [...new Set((memberships || []).map((row) => row.program_id).filter(Boolean))];
+      const [customersResult, branchesResult, programsResult] = await Promise.all([
+        customerIds.length ? req.supabase.from('poac_wallet_customers').select('id,full_name,phone').eq('tenant_id', req.tenantId).in('id', customerIds) : Promise.resolve({ data: [], error: null }),
+        branchIds.length ? req.supabase.from('poac_wallet_branches').select('id,name').eq('tenant_id', req.tenantId).in('id', branchIds) : Promise.resolve({ data: [], error: null }),
+        programIds.length ? req.supabase.from('poac_wallet_loyalty_programs').select('id,earn_mode,max_stamps_per_card').eq('tenant_id', req.tenantId).in('id', programIds) : Promise.resolve({ data: [], error: null })
+      ]);
+      for (const result of [customersResult, branchesResult, programsResult]) if (result.error) throw result.error;
+
+      const membershipById = new Map((memberships || []).map((row) => [row.id, row]));
+      const customerById = new Map((customersResult.data || []).map((row) => [row.id, row]));
+      const branchById = new Map((branchesResult.data || []).map((row) => [row.id, row.name]));
+      const programById = new Map((programsResult.data || []).map((row) => [row.id, row]));
+      const visits = visitRows.map((visit) => {
+        const membership = membershipById.get(visit.membership_id) || {};
+        const customer = customerById.get(membership.customer_id) || {};
+        const program = programById.get(membership.program_id) || {};
+        return {
+          id: visit.id,
+          created_at: visit.created_at,
+          customer_name: customer.full_name || '—',
+          customer_phone: customer.phone || '—',
+          branch_name: branchById.get(visit.branch_id) || '—',
+          card_number: membership.card_number || '—',
+          stamp_number: Number(visit.stamp_number || 0),
+          stamps_added: Number(visit.stamps_added || 1),
+          current_balance: Number(program.earn_mode === 'visit' ? membership.stamps_balance || 0 : membership.points_balance || 0),
+          points_balance: Number(membership.points_balance || 0),
+          max_stamps_per_card: Number(program.max_stamps_per_card || 10),
+          earn_mode: program.earn_mode || 'visit'
+        };
+      });
+      return res.json({ visits, limit });
+    } catch (error) { next(error); }
+  });
 
   router.post('/staff/record-visit', auth, requireTenantRole('owner','manager','staff','cashier'), async (req, res, next) => {
     try {

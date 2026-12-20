@@ -1,6 +1,6 @@
 import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm';
 
-const API_BASE = (window.POAC_API_BASE || (location.hostname.endsWith('github.io') ? 'https://cafewallet-80xbv1d6.back4.app' : location.origin)).replace(/\/+$/, '');
+const API_BASE = (window.POAC_API_BASE || (location.hostname.endsWith('github.io') ? 'https://cafewallet-80g7zmgp.back4.app' : location.origin)).replace(/\/+$/, '');
 const $ = (id) => document.getElementById(id);
 let supabase;
 let session;
@@ -15,6 +15,7 @@ let selectedStaffMembership = null;
 let latestIssuedVoucher = null;
 let pendingVisitRedeemKey = null;
 let pendingVisitRedeemIdentity = null;
+let staffVisitHistoryRows = [];
 
 async function api(path, options = {}) {
   const headers = new Headers(options.headers || {});
@@ -149,7 +150,15 @@ async function loadCustomerMemberships() {
 async function loadPlatformTenants() {
   try {
     const result = await api('/platform/tenants');
-    $('platformTenants').innerHTML = (result.tenants || []).map((tenant) => {
+    const platformTenants = result.tenants || [];
+    const currentStaffTenant = $('platformStaffTenantSelect')?.value || '';
+    if ($('platformStaffTenantSelect')) {
+      $('platformStaffTenantSelect').innerHTML = '<option value="">اختر الشركة</option>' + platformTenants
+        .filter((tenant) => tenant.status === 'active')
+        .map((tenant) => `<option value="${esc(tenant.id)}">${esc(tenant.name)} — ${esc(tenant.slug)}</option>`).join('');
+      if (platformTenants.some((tenant) => tenant.id === currentStaffTenant && tenant.status === 'active')) $('platformStaffTenantSelect').value = currentStaffTenant;
+    }
+    $('platformTenants').innerHTML = platformTenants.map((tenant) => {
       const subscription = tenant.subscription || {};
       const suspended = tenant.status !== 'active';
       return `<div class="item"><div><b>${esc(tenant.name)}</b><small>${esc(tenant.slug)} · حالة الشركة: ${esc(tenant.status)} · الاشتراك: ${esc(subscription.status || 'غير مسجل')} · الخطة: ${esc(subscription.plan_name || '—')}</small></div><div class="row"><button class="secondary" data-tenant-status="${esc(tenant.id)}" data-next-status="${suspended ? 'active' : 'suspended'}">${suspended ? 'إعادة تفعيل' : 'تعليق'}</button><select data-subscription-status="${esc(tenant.id)}"><option value="trial" ${subscription.status === 'trial' ? 'selected' : ''}>تجريبي</option><option value="active" ${subscription.status === 'active' ? 'selected' : ''}>نشط</option><option value="past_due" ${subscription.status === 'past_due' ? 'selected' : ''}>متأخر</option><option value="suspended" ${subscription.status === 'suspended' ? 'selected' : ''}>موقوف</option><option value="cancelled" ${subscription.status === 'cancelled' ? 'selected' : ''}>ملغي</option></select><button data-save-subscription="${esc(tenant.id)}">حفظ الاشتراك</button></div></div>`;
@@ -186,6 +195,38 @@ async function loadTeam() {
   const result = await api('/business/team');
   $('teamMembers').innerHTML = (result.members || []).map((member) => `<div class="item"><div><b>${esc(member.email || member.user_id)}</b><small>${esc(member.role)} · ${esc(member.status)}</small></div>${member.status === 'active' && member.role !== 'owner' ? `<button class="secondary" data-team-user="${esc(member.user_id)}" data-next-status="suspended">إيقاف</button>` : member.status === 'suspended' ? `<button data-team-user="${esc(member.user_id)}" data-next-status="active">تفعيل</button>` : ''}</div>`).join('') || '<div class="muted">لا يوجد أعضاء فريق مسجلون.</div>';
 }
+function renderStaffVisitHistory() {
+  const query = ($('staffHistorySearch')?.value || '').trim().toLocaleLowerCase('ar');
+  const filtered = staffVisitHistoryRows.filter((item) => {
+    const name = String(item.customer_name || '').toLocaleLowerCase('ar');
+    const phone = String(item.customer_phone || '').toLowerCase();
+    return !query || name.includes(query) || phone.includes(query);
+  });
+  $('staffVisitHistoryRows').innerHTML = filtered.length ? filtered.map((item) => {
+    const current = Number(item.current_balance || 0);
+    const max = Number(item.max_stamps_per_card || 10);
+    const balanceText = item.earn_mode === 'visit' ? `${current} / ${max}` : `${Number(item.points_balance || 0).toLocaleString('en-US')} نقطة`;
+    return `<tr><td>${esc(formatTransactionDate(item.created_at))}</td><td class="visit-customer">${esc(item.customer_name || '—')}</td><td class="visit-phone" dir="ltr">${esc(item.customer_phone || '—')}</td><td>${esc(item.branch_name || '—')}</td><td>${Number(item.stamp_number || 0)} (+${Number(item.stamps_added || 1)})</td><td class="visit-balance">${esc(balanceText)}</td></tr>`;
+  }).join('') : `<tr><td colspan="6" class="empty-row">${staffVisitHistoryRows.length ? 'لا توجد نتائج مطابقة للبحث.' : 'لا توجد زيارات مسجلة حتى الآن.'}</td></tr>`;
+  $('staffVisitHistoryMeta').textContent = `عدد الزيارات المعروضة: ${filtered.length} من ${staffVisitHistoryRows.length} · يتم عرض أحدث الزيارات أولاً.`;
+}
+async function loadStaffVisitHistory() {
+  if (!activeTenant) return;
+  const branchId = $('staffHistoryBranchSelect')?.value || '';
+  const query = branchId ? `?branch_id=${encodeURIComponent(branchId)}&limit=250` : '?limit=250';
+  $('staffVisitHistoryMeta').textContent = 'جارٍ تحميل سجل الزيارات...';
+  try {
+    const result = await api(`/staff/visit-history${query}`);
+    staffVisitHistoryRows = result.visits || [];
+    renderStaffVisitHistory();
+    hideStatus('staffVisitHistoryStatus');
+  } catch (error) {
+    staffVisitHistoryRows = [];
+    renderStaffVisitHistory();
+    showStatus('staffVisitHistoryStatus', `تعذر تحميل سجل الزيارات: ${error.message}`, true);
+  }
+}
+
 async function loadTenant(tenantId) {
   activeTenant = tenantId; $('businessPanel').classList.remove('hidden');
   $('staffMemberPanel').classList.add('hidden'); $('staffMemberEmpty').classList.remove('hidden');
@@ -199,6 +240,7 @@ async function loadTenant(tenantId) {
   const canViewBusiness = ['owner','manager','staff','cashier','analyst'].includes(role);
   $('staffWorkspace').classList.toggle('hidden', !canUseStaffTools);
   $('staffActions').classList.toggle('hidden', !canUseStaffTools);
+  $('staffVisitHistoryPanel').classList.add('hidden');
   $('businessAdminWorkspace').classList.toggle('hidden', !canManageBusiness);
   $('teamPanel')?.classList.toggle('hidden', !canManageBusiness);
   $('brandingPanel')?.classList.toggle('hidden', !canManageBusiness);
@@ -223,6 +265,7 @@ async function loadTenant(tenantId) {
     hideStatus('visitRewardSettingsStatus');
   }
   $('visitPanel')?.classList.toggle('hidden', !visitMode);
+  $('staffVisitHistoryPanel')?.classList.toggle('hidden', !(canUseStaffTools && visitMode));
   $('recordSalePanel')?.classList.toggle('hidden', visitMode);
   $('awardPointsPanel')?.classList.toggle('hidden', visitMode);
   $('rewardPanel')?.classList.toggle('hidden', visitMode);
@@ -231,6 +274,7 @@ async function loadTenant(tenantId) {
   const branchOptions = (branches.branches || []).map((branch) => `<option value="${esc(branch.id)}">${esc(branch.name)}</option>`).join('');
   $('visitBranchSelect').innerHTML = '<option value="">اختر الفرع</option>' + branchOptions;
   $('enrollBranchSelect').innerHTML = '<option value="">اختر الفرع لعرض QR التسجيل</option>' + branchOptions;
+  $('staffHistoryBranchSelect').innerHTML = '<option value="">كل الفروع</option>' + branchOptions;
   const defaultBranch = (branches.branches || []).some((branch) => branch.id === previousBranch) ? previousBranch : (branches.branches || [])[0]?.id || '';
   const enrollBranch = (branches.branches || []).some((branch) => branch.id === previousEnrollBranch) ? previousEnrollBranch : defaultBranch;
   $('visitBranchSelect').value = defaultBranch;
@@ -244,6 +288,8 @@ async function loadTenant(tenantId) {
   const balanceMetric = visitMode ? ['الزيارات المسجلة', summary.outstandingStamps] : ['النقاط المتداولة', summary.outstandingPoints];
   $('metrics').innerHTML = [['العملاء',summary.customers],['العضويات',summary.memberships],['الفروع',summary.branches],balanceMetric].map(([label,value]) => `<div class="metric"><span>${label}</span><b>${Number(value).toLocaleString('en-US')}</b></div>`).join('');
   $('programSelect').innerHTML = (programs.programs || []).map((p) => `<option value="${esc(p.id)}">${esc(p.name)}${p.earn_mode === 'visit' ? ` — ${Number(p.stamps_per_visit || 1)} نقطة/زيارة · ${Number(p.max_stamps_per_card || 10)} نقاط` : ''}</option>`).join('');
+  if (canUseStaffTools && visitMode) await loadStaffVisitHistory();
+  else staffVisitHistoryRows = [];
   $('memberships').innerHTML = (memberships.memberships || []).map((m) => {
     const program = m.poac_wallet_loyalty_programs || activeProgram || {};
     const progress = program.earn_mode === 'visit'
@@ -369,6 +415,28 @@ $('copyEnrollLinkBtn').addEventListener('click', async () => {
   try { await navigator.clipboard.writeText($('enrollQrLink').value); showStatus('enrollQrStatus', 'تم نسخ رابط تسجيل العميل.'); }
   catch { showStatus('enrollQrStatus', 'تعذر النسخ تلقائياً. يمكنك تحديد الرابط ونسخه.', true); }
 });
+
+$('assignStaffBtn').addEventListener('click', async () => {
+  const tenantId = $('platformStaffTenantSelect').value;
+  const email = $('platformStaffEmail').value.trim();
+  try {
+    if (!tenantId) throw new Error('اختر الشركة أولاً.');
+    const body = email ? { email } : { use_current_account: true };
+    const result = await api(`/platform/tenants/${encodeURIComponent(tenantId)}/staff`, {
+      method: 'POST', body: JSON.stringify(body)
+    });
+    const assignedLabel = result.assignedCurrentUser ? 'تم تعيين حسابك الحالي' : `تم تعيين ${result.member.email || email}`;
+    showStatus('platformStaffStatus', `${assignedLabel} بصلاحية Staff في ${result.tenant.name}. ${result.member.status === 'active' ? 'الصلاحية مفعّلة.' : ''}`);
+    if (result.assignedCurrentUser) {
+      await refreshMe();
+      $('tenantSelect').value = tenantId;
+      await loadTenant(tenantId);
+    }
+  } catch (error) { showStatus('platformStaffStatus', error.message, true); }
+});
+$('refreshStaffHistoryBtn').addEventListener('click', loadStaffVisitHistory);
+$('staffHistorySearch').addEventListener('input', renderStaffVisitHistory);
+$('staffHistoryBranchSelect').addEventListener('change', loadStaffVisitHistory);
 
 $('refreshTenantsBtn').addEventListener('click', loadPlatformTenants);
 $('saveBrandingBtn').addEventListener('click', saveBranding);

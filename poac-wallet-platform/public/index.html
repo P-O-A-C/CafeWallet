@@ -116,6 +116,18 @@
     .staff-customer-summary{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:14px 0}.staff-customer-summary>div{padding:11px;border:1px solid var(--line);border-radius:12px;background:#f8faf7}.staff-customer-summary span{display:block;font-size:11px;color:var(--muted)}.staff-customer-summary b{display:block;color:var(--green);font-size:17px;margin-top:4px;overflow-wrap:anywhere}.staff-history{margin-top:16px;padding-top:14px;border-top:1px solid var(--line)}.staff-history-list{display:grid;gap:8px;max-height:340px;overflow:auto}.staff-history-row{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:10px 12px;border:1px solid var(--line);border-radius:11px;background:#fff}.staff-history-row b{display:block;font-size:12px}.staff-history-row small{display:block;color:var(--muted);font-size:10px;margin-top:4px}.staff-history-row strong{white-space:nowrap;font-size:12px}.staff-history-row .positive{color:#236c4d}.staff-history-row .negative{color:#a94331}.empty-history{padding:12px;background:#f8faf7;border-radius:12px}.empty-history h3{margin-bottom:4px}
     @media(max-width:520px){.staff-customer-summary{grid-template-columns:1fr 1fr}.staff-history-row{align-items:flex-start;flex-direction:column}}
     #qrReader{width:100%;max-width:420px;margin:10px auto;border-radius:14px;overflow:hidden}#qrReader video{width:100%!important;height:auto!important}
+    .staff-visit-table-wrap{width:100%;overflow-x:auto;margin-top:12px;border:1px solid var(--line);border-radius:13px;background:#fff}
+    .staff-visit-table{width:100%;border-collapse:collapse;min-width:760px;text-align:right;font-size:12px}
+    .staff-visit-table th,.staff-visit-table td{padding:12px 13px;border-bottom:1px solid #edf0ea;white-space:nowrap}
+    .staff-visit-table th{background:#f5f8f3;color:#52655a;font-size:11px}
+    .staff-visit-table td:first-child{color:#65736a}
+    .staff-visit-table .visit-balance{color:var(--green);font-weight:900}
+    .staff-visit-table .visit-customer{font-weight:800;color:var(--ink)}
+    .staff-visit-table .visit-phone{direction:ltr;text-align:right;font-variant-numeric:tabular-nums}
+    .staff-visit-table tbody tr:last-child td{border-bottom:0}
+    .staff-visit-table .empty-row{text-align:center;color:var(--muted);padding:22px}
+    @media(max-width:520px){#platformStaffAssignmentPanel .grid{grid-template-columns:1fr}.staff-visit-table{font-size:11px}}
+
   </style>
 </head>
 <body>
@@ -139,6 +151,16 @@
       <div class="grid"><div><label>اسم الشركة</label><input id="tenantName"></div><div><label>الرابط المختصر (Slug)</label><input id="tenantSlug" placeholder="dinas-corner"></div><div><label>بريد مالك الشركة</label><input id="ownerEmail" type="email"></div></div>
       <button id="createTenantBtn" class="gold">إنشاء الشركة ودعوة المالك</button>
       <div class="row subsection"><h3>الشركات والاشتراكات اليدوية</h3><button id="refreshTenantsBtn" class="secondary">تحديث القائمة</button></div><div id="platformTenants" class="items"></div>
+      <div class="panel subsection" id="platformStaffAssignmentPanel">
+        <h3>تعيين مصطفى كموظف</h3>
+        <p class="muted">اختر الشركة. اترك البريد فارغاً لتعيين الحساب الحالي، أو اكتب بريد حساب مصطفى الموجود بالفعل. ستُمنح صلاحية Staff فقط دون تغيير كلمة المرور أو بيانات الدخول.</p>
+        <div class="grid">
+          <div><label for="platformStaffTenantSelect">الشركة</label><select id="platformStaffTenantSelect"><option value="">اختر الشركة</option></select></div>
+          <div><label for="platformStaffEmail">بريد حساب مصطفى (اختياري)</label><input id="platformStaffEmail" type="email" autocomplete="off" placeholder="mustafa@example.com"></div>
+        </div>
+        <button id="assignStaffBtn" class="gold">تعيين كموظف Staff</button>
+        <div id="platformStaffStatus" class="status hidden" role="status" aria-live="polite"></div>
+      </div>
     </section>
 
     <section id="tenantAccessPanel" class="panel hidden">
@@ -179,6 +201,22 @@
         </div>
       </section>
 
+      <section id="staffVisitHistoryPanel" class="panel subsection hidden">
+        <div class="section-heading"><div><span class="eyebrow">CUSTOMER VISITS</span><h2>سجل زيارات العملاء</h2><p class="muted">اسم العميل ورقم الهاتف وتاريخ كل زيارة ورصيد نقاط/زيارات البطاقة.</p></div><button id="refreshStaffHistoryBtn" type="button" class="secondary">تحديث السجل</button></div>
+        <div class="grid">
+          <div><label for="staffHistorySearch">بحث بالاسم أو رقم الهاتف</label><input id="staffHistorySearch" type="search" placeholder="اكتب اسم العميل أو رقم الهاتف"></div>
+          <div><label for="staffHistoryBranchSelect">تصفية حسب الفرع</label><select id="staffHistoryBranchSelect"><option value="">كل الفروع</option></select></div>
+        </div>
+        <div id="staffVisitHistoryMeta" class="muted subsection" aria-live="polite">جارٍ تحميل سجل الزيارات...</div>
+        <div class="staff-visit-table-wrap">
+          <table class="staff-visit-table">
+            <thead><tr><th>التاريخ</th><th>اسم العميل</th><th>رقم الهاتف</th><th>الفرع</th><th>الزيارة</th><th>الرصيد الحالي</th></tr></thead>
+            <tbody id="staffVisitHistoryRows"><tr><td colspan="6">جارٍ تحميل سجل الزيارات...</td></tr></tbody>
+          </table>
+        </div>
+        <div id="staffVisitHistoryStatus" class="status hidden" role="status" aria-live="polite"></div>
+      </section>
+
       <div id="businessAdminWorkspace" class="hidden">
         <div class="panel"><div class="section-heading"><div><span class="eyebrow">BUSINESS OVERVIEW</span><h2>ملخص النشاط</h2></div></div><div id="metrics" class="metrics"></div></div>
         <div id="visitRewardSettingsPanel" class="panel hidden"><h2>مكافأة إكمال 10 زيارات</h2><p class="muted">حدد الهدية أو العرض الذي سيظهر في القسيمة التي يحصل عليها العميل عند إكمال الكارت. لا يتم افتراض هدية تلقائياً.</p><div class="grid"><div><label>اسم الهدية / المكافأة</label><input id="visitRewardTitle" maxlength="100" placeholder="مثال: مشروب مجاني أو قطعة حلوى"></div><div><label>صلاحية القسيمة بالأيام</label><input id="visitRewardValidityDays" type="number" min="1" max="365" value="30"></div></div><label>تفاصيل القسيمة (اختياري)</label><textarea id="visitRewardDescription" rows="2" maxlength="500" placeholder="تفاصيل وشروط استلام الهدية"></textarea><button id="saveVisitRewardBtn" class="gold">حفظ مكافأة الزيارات</button><div id="visitRewardSettingsStatus" class="status hidden"></div></div>
@@ -203,6 +241,6 @@
 </main>
 <script src="https://cdn.jsdelivr.net/npm/qrcode@1.5.4/build/qrcode.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
-<script type="module" src="/app.mjs?v=20261220-staff2"></script>
+<script type="module" src="/app.mjs?v=20261220-staff-history1"></script>
 </body>
 </html>
