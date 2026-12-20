@@ -50,7 +50,9 @@ function loadConfig(env = process.env) {
       signerKey: value.APPLE_SIGNER_KEY_PATH && path.resolve(value.APPLE_SIGNER_KEY_PATH),
       apnsKey: value.APPLE_APNS_KEY_PATH && path.resolve(value.APPLE_APNS_KEY_PATH)
     },
-    corsOrigins: value.CORS_ORIGINS.split(',').map((item) => item.trim()).filter(Boolean),
+    corsOrigins: [...new Set(value.CORS_ORIGINS.split(',').map((item) => item.trim()).filter(Boolean).map((item) => {
+      try { return new URL(item).origin; } catch { return ''; }
+    }).filter(Boolean))],
     walletAssetHosts: [
       ...(value.WALLET_ASSET_HOSTS || '').split(',').map((item) => item.trim().toLowerCase()).filter(Boolean),
       ...(value.APP_URL ? [new URL(value.APP_URL).hostname.toLowerCase()] : []),

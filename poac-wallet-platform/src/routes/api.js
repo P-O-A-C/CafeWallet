@@ -12,6 +12,12 @@ function makeApiRouter({ config, adminClient }) {
   const auth = requireSupabase(config);
   const publicEnrollmentLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 10, standardHeaders: 'draft-8', legacyHeaders: false, message: { error: 'محاولات تسجيل كثيرة. حاول مرة أخرى بعد قليل.' } });
 
+  // Public browser configuration; only the Supabase URL and publishable/anon key are exposed.
+  router.get('/public-config', (req, res) => res.set('Cache-Control', 'no-store').json({
+    supabaseUrl: config.SUPABASE_URL || null,
+    supabaseAnonKey: config.SUPABASE_ANON_KEY || null
+  }));
+
   // Public customer enrollment from a staff-generated, branch-specific QR code.
   // No OTP is used; the phone number is treated as unverified contact information.
   router.post('/public/enroll', publicEnrollmentLimiter, async (req, res, next) => {
@@ -383,25 +389,92 @@ function makeApiRouter({ config, adminClient }) {
 
   router.post('/staff/lookup-qr', auth, requireTenantRole('owner','manager','staff','cashier'), async (req, res, next) => {
     try {
-      const token = String(req.body?.qr_token || '').trim();
-      if (token.length < 24 || token.length > 256) return res.status(400).json({ error: 'QR token is invalid.' });
-      const { data: membership, error } = await req.supabase.from('poac_wallet_memberships')
-        .select('id,tenant_id,customer_id,program_id,card_number,qr_token,points_balance,stamps_balance,visit_card_cycle,status')
-        .eq('tenant_id', req.tenantId).eq('qr_token', token).maybeSingle();
-      if (error) throw error;
-      if (!membership) return res.status(404).json({ error: 'No membership matched this QR code in the selected business.' });
-      const [{ data: customer, error: customerError }, { data: program, error: programError }] = await Promise.all([
-        req.supabase.from('poac_wallet_customers').select('full_name,phone').eq('tenant_id', req.tenantId).eq('id', membership.customer_id).maybeSingle(),
-        req.supabase.from('poac_wallet_loyalty_programs').select('earn_mode,stamps_per_visit,max_stamps_per_card').eq('tenant_id', req.tenantId).eq('id', membership.program_id).maybeSingle()
+      const raw = String(req.body?.qr_token || req.body?.search || req.body?.identifier || '').trim();
+      if (!raw || raw.length > 256) return res.status(400).json({ error: 'أدخل رقم الهاتف أو امسح QR العميل أولاً.' });
+
+      // QR token, membership UUID, or printed card number.
+      const membershipSelect = 'id,tenant_id,customer_id,program_id,card_number,qr_token,points_balance,stamps_balance,visit_card_cycle,status';
+      let membership = null;
+      const directLookups = [];
+      if (raw.length >= 24) directLookups.push(['qr_token', raw]);
+      if (/^[0-9a-f]{8}-[0-9a-f-]{27}$/i.test(raw)) directLookups.push(['id', raw]);
+      if (/^[a-z0-9-]{4,40}$/i.test(raw)) directLookups.push(['card_number', raw]);
+      for (const [column, value] of directLookups) {
+        const result = await req.supabase.from('poac_wallet_memberships').select(membershipSelect)
+          .eq('tenant_id', req.tenantId).eq(column, value).maybeSingle();
+        if (result.error) throw result.error;
+        if (result.data) { membership = result.data; break; }
+      }
+
+      // If no card identifier matched, resolve the customer's phone in this tenant.
+      if (!membership) {
+        const normalizedPhone = raw.replace(/[\s().-]/g, '');
+        const digitsOnly = normalizedPhone.replace(/\D/g, '');
+        if (digitsOnly.length < 8 || digitsOnly.length > 15) {
+          return res.status(404).json({ error: 'لم نعثر على عميل بهذا الرقم أو رمز البطاقة.' });
+        }
+        const phoneVariants = [normalizedPhone, normalizedPhone.replace(/^\+/, ''), `+${digitsOnly}`];
+        // Support Egyptian local (01xxxxxxxxx) and international (+201xxxxxxxxx) input.
+        if (digitsOnly.startsWith('20') && digitsOnly.length === 12) phoneVariants.push(`0${digitsOnly.slice(2)}`);
+        if (digitsOnly.startsWith('0') && digitsOnly.length === 11) phoneVariants.push(`+20${digitsOnly.slice(1)}`);
+        const uniquePhoneVariants = [...new Set(phoneVariants)];
+        let customer = null;
+        for (const phone of uniquePhoneVariants) {
+          const result = await req.supabase.from('poac_wallet_customers')
+            .select('id,full_name,phone,birth_date').eq('tenant_id', req.tenantId).eq('phone', phone).maybeSingle();
+          if (result.error) throw result.error;
+          if (result.data) { customer = result.data; break; }
+        }
+        if (!customer) return res.status(404).json({ error: 'لم نعثر على عميل بهذا الرقم أو رمز البطاقة.' });
+        const result = await req.supabase.from('poac_wallet_memberships').select(membershipSelect)
+          .eq('tenant_id', req.tenantId).eq('customer_id', customer.id).maybeSingle();
+        if (result.error) throw result.error;
+        membership = result.data;
+        if (!membership) return res.status(404).json({ error: 'تم العثور على العميل ولكن لا توجد له عضوية في هذا النشاط.' });
+      }
+
+      const [customerResult, programResult, vouchersResult, transactionsResult, visitsResult] = await Promise.all([
+        req.supabase.from('poac_wallet_customers').select('full_name,phone,birth_date').eq('tenant_id', req.tenantId).eq('id', membership.customer_id).maybeSingle(),
+        req.supabase.from('poac_wallet_loyalty_programs').select('name,earn_mode,stamps_per_visit,max_stamps_per_card').eq('tenant_id', req.tenantId).eq('id', membership.program_id).maybeSingle(),
+        req.supabase.from('poac_wallet_redemptions').select('id,membership_id,voucher_code,status,created_at,used_at,voucher_expires_at,reward_title_snapshot,reward_description_snapshot,card_cycle').eq('tenant_id', req.tenantId).eq('membership_id', membership.id).not('voucher_code', 'is', null).order('created_at', { ascending: false }).limit(10),
+        req.supabase.from('poac_wallet_loyalty_transactions').select('id,entry_type,points_delta,reason,created_at,branch_id').eq('tenant_id', req.tenantId).eq('membership_id', membership.id).order('created_at', { ascending: false }).limit(50),
+        req.supabase.from('poac_wallet_visit_stamps').select('id,stamp_number,stamps_added,created_at,branch_id').eq('tenant_id', req.tenantId).eq('membership_id', membership.id).order('created_at', { ascending: false }).limit(50)
       ]);
-      if (customerError) throw customerError;
-      if (programError) throw programError;
-      const { data: vouchers, error: voucherError } = await req.supabase.from('poac_wallet_redemptions')
-        .select('id,membership_id,voucher_code,status,created_at,used_at,voucher_expires_at,reward_title_snapshot,reward_description_snapshot,card_cycle')
-        .eq('tenant_id', req.tenantId).eq('membership_id', membership.id).not('voucher_code', 'is', null)
-        .order('created_at', { ascending: false }).limit(5);
-      if (voucherError) throw voucherError;
-      return res.json({ membership: { ...membership, customer, program, vouchers: vouchers || [] } });
+      for (const result of [customerResult, programResult, vouchersResult, transactionsResult, visitsResult]) {
+        if (result.error) throw result.error;
+      }
+
+      const branchIds = [...new Set([
+        ...(transactionsResult.data || []).map((item) => item.branch_id),
+        ...(visitsResult.data || []).map((item) => item.branch_id)
+      ].filter(Boolean))];
+      let branchNames = new Map();
+      if (branchIds.length) {
+        const { data: branchRows, error: branchesError } = await req.supabase.from('poac_wallet_branches')
+          .select('id,name').eq('tenant_id', req.tenantId).in('id', branchIds);
+        if (branchesError) throw branchesError;
+        branchNames = new Map((branchRows || []).map((branch) => [branch.id, branch.name]));
+      }
+      const transactionHistory = (transactionsResult.data || []).map((item) => ({
+        id: item.id, kind: item.entry_type, points_delta: Number(item.points_delta),
+        description: item.reason || 'معاملة نقاط', created_at: item.created_at,
+        branch_name: branchNames.get(item.branch_id) || '—'
+      }));
+      const visitHistory = (visitsResult.data || []).map((item) => ({
+        id: item.id, kind: 'visit', points_delta: Number(item.stamps_added),
+        description: `زيارة رقم ${item.stamp_number}`, created_at: item.created_at,
+        branch_name: branchNames.get(item.branch_id) || '—'
+      }));
+      const history = [...transactionHistory, ...visitHistory]
+        .sort((a, b) => new Date(b.created_at) - new Date(a.created_at)).slice(0, 100);
+
+      return res.json({ membership: {
+        ...membership,
+        customer: customerResult.data || null,
+        program: programResult.data || null,
+        vouchers: vouchersResult.data || [],
+        history
+      } });
     } catch (error) { next(error); }
   });
 

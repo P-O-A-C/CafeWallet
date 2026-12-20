@@ -29,10 +29,18 @@ app.use(helmet({
     }
   }
 }));
+const allowedOrigins = new Set([
+  ...config.corsOrigins,
+  'https://p-o-a-c.github.io',
+  ...(config.APP_URL ? [new URL(config.APP_URL).origin] : [])
+]);
 app.use(cors({ origin(origin, callback) {
-  if (!origin || config.corsOrigins.includes(origin)) return callback(null, true);
-  return callback(new Error('Origin is not allowed by CORS.'));
-}, credentials: true }));
+  if (!origin) return callback(null, true);
+  let normalizedOrigin;
+  try { normalizedOrigin = new URL(origin).origin; } catch { return callback(new Error('Invalid request origin.')); }
+  if (allowedOrigins.has(normalizedOrigin)) return callback(null, true);
+  return callback(new Error(`Origin is not allowed by CORS: ${normalizedOrigin}`));
+}, credentials: true, methods: ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'], allowedHeaders: ['Content-Type', 'Authorization', 'x-poac-tenant-id'] }));
 app.use(express.json({ limit: '256kb' }));
 app.use(express.urlencoded({ extended: false, limit: '32kb' }));
 
@@ -47,10 +55,12 @@ if (config.POAC_EDGE_TOKEN) {
 
 app.use(rateLimit({ windowMs: 60_000, limit: 120, standardHeaders: 'draft-8', legacyHeaders: false }));
 app.get('/health', (req, res) => res.json({ ok: true, service: 'poac-wallet-platform', version: '0.1.0' }));
-app.get('/public-config', (req, res) => res.json({
+const publicConfigHandler = (req, res) => res.set('Cache-Control', 'no-store').json({
   supabaseUrl: config.SUPABASE_URL || null,
   supabaseAnonKey: config.SUPABASE_ANON_KEY || null
-}));
+});
+app.get('/public-config', publicConfigHandler);
+app.get('/api/public-config', publicConfigHandler);
 app.use('/api', makeApiRouter({ config, adminClient, publicClient }));
 app.use('/v1', makeAppleWebService({ config, adminClient }));
 app.use(express.static(path.resolve(__dirname, '../public'), { index: 'index.html', maxAge: config.NODE_ENV === 'production' ? '1h' : 0 }));
