@@ -18,6 +18,36 @@ function makeApiRouter({ config, adminClient }) {
     supabaseAnonKey: config.SUPABASE_ANON_KEY || null
   }));
 
+  // Public read-only context for a company/branch/program-specific enrollment QR.
+  router.get('/public/enrollment-info', async (req, res, next) => {
+    try {
+      if (!adminClient) return res.status(503).json({ error: 'Customer enrollment is not configured on the server.' });
+      const tenantId = String(req.query.tenant || '').trim();
+      const branchId = String(req.query.branch || '').trim();
+      const programId = String(req.query.program || '').trim();
+      if (!tenantId || !branchId || !programId) return res.status(400).json({ error: 'رابط التسجيل غير مكتمل.' });
+      const [{ data: tenant, error: tenantError }, { data: branch, error: branchError }, { data: program, error: programError }] = await Promise.all([
+        adminClient.from('poac_wallet_tenants').select('id,name,status,primary_color,accent_color,logo_url').eq('id', tenantId).maybeSingle(),
+        adminClient.from('poac_wallet_branches').select('id,name,tenant_id,is_active').eq('id', branchId).eq('tenant_id', tenantId).maybeSingle(),
+        adminClient.from('poac_wallet_loyalty_programs').select('id,name,tenant_id,is_active,earn_mode,max_stamps_per_card').eq('id', programId).eq('tenant_id', tenantId).maybeSingle()
+      ]);
+      if (tenantError) throw tenantError;
+      if (branchError) throw branchError;
+      if (programError) throw programError;
+      if (!tenant || tenant.status !== 'active' || !branch || !branch.is_active || !program || !program.is_active) {
+        return res.status(404).json({ error: 'رابط التسجيل غير صالح أو الشركة/الفرع/البرنامج غير متاح.' });
+      }
+      const { data: subscriptionActive, error: subscriptionError } = await adminClient.rpc('poac_wallet_is_tenant_subscription_active', { p_tenant_id: tenantId });
+      if (subscriptionError) throw subscriptionError;
+      if (!subscriptionActive) return res.status(403).json({ error: 'برنامج الولاء غير متاح حالياً. راجع الموظف.' });
+      return res.set('Cache-Control', 'no-store').json({
+        tenant: { id: tenant.id, name: tenant.name, primary_color: tenant.primary_color, accent_color: tenant.accent_color, logo_url: tenant.logo_url },
+        branch: { id: branch.id, name: branch.name },
+        program: { id: program.id, name: program.name, earn_mode: program.earn_mode || 'purchase', max_stamps_per_card: program.max_stamps_per_card || 10 }
+      });
+    } catch (error) { next(error); }
+  });
+
   // Public customer enrollment from a staff-generated, branch-specific QR code.
   // No OTP is used; the phone number is treated as unverified contact information.
   router.post('/public/enroll', publicEnrollmentLimiter, async (req, res, next) => {
@@ -40,7 +70,7 @@ function makeApiRouter({ config, adminClient }) {
         adminClient.from('poac_wallet_loyalty_programs').select('id,tenant_id,name,earn_mode,max_stamps_per_card,is_active').eq('id', program_id).eq('tenant_id', tenant_id).maybeSingle()
       ]);
       if (tenantError) throw tenantError; if (branchError) throw branchError; if (programError) throw programError;
-      if (!tenant || tenant.status !== 'active' || !branch || !branch.is_active || !program || !program.is_active || program.earn_mode !== 'visit') {
+      if (!tenant || tenant.status !== 'active' || !branch || !branch.is_active || !program || !program.is_active) {
         return res.status(404).json({ error: 'رابط التسجيل غير صالح أو البرنامج غير متاح.' });
       }
       const { data: subscriptionActive, error: subscriptionError } = await adminClient.rpc('poac_wallet_is_tenant_subscription_active', { p_tenant_id: tenant_id });
@@ -58,7 +88,7 @@ function makeApiRouter({ config, adminClient }) {
         if (customerError.code === '23505') return res.status(409).json({ error: 'رقم الهاتف مسجل بالفعل. اعرض كارتك الحالي على الموظف.' });
         throw customerError;
       }
-      const cardNumber = `DC-${Date.now().toString(36).toUpperCase()}-${randomBytes(3).toString('hex').toUpperCase()}`;
+      const cardNumber = `POAC-${Date.now().toString(36).toUpperCase()}-${randomBytes(3).toString('hex').toUpperCase()}`;
       const qrToken = randomBytes(32).toString('base64url');
       const { data: membership, error: membershipError } = await adminClient.from('poac_wallet_memberships').insert({
         tenant_id, program_id, customer_id: customer.id, card_number: cardNumber, qr_token: qrToken,
@@ -69,7 +99,7 @@ function makeApiRouter({ config, adminClient }) {
         if (membershipError.code === '23505') return res.status(409).json({ error: 'هذا العميل لديه كارت مسجل بالفعل.' });
         throw membershipError;
       }
-      return res.status(201).json({ customer, membership, program: { name: program.name, max_stamps_per_card: program.max_stamps_per_card || 10 }, business_name: tenant.name });
+      return res.status(201).json({ customer, membership, program: { name: program.name, earn_mode: program.earn_mode || 'purchase', max_stamps_per_card: program.max_stamps_per_card || 10 }, business_name: tenant.name });
     } catch (error) { next(error); }
   });
 
@@ -601,6 +631,112 @@ function makeApiRouter({ config, adminClient }) {
     }
     return results;
   }
+
+  // Unified staff activity ledger: points transactions and visit stamps, scoped to the selected tenant.
+  // Uses the authenticated tenant client so tenant membership and RLS remain enforced.
+  router.get('/staff/activity', auth, requireTenantRole('owner','manager','staff','cashier'), async (req, res, next) => {
+    try {
+      const requestedLimit = Number.parseInt(String(req.query.limit || '400'), 10);
+      const limit = Number.isFinite(requestedLimit) ? Math.max(1, Math.min(1000, requestedLimit)) : 400;
+      const branchId = String(req.query.branch_id || '').trim();
+      let transactionsQuery = req.supabase.from('poac_wallet_loyalty_transactions')
+        .select('id,membership_id,branch_id,entry_type,points_delta,reason,created_at')
+        .eq('tenant_id', req.tenantId).order('created_at', { ascending: false }).limit(limit);
+      let visitsQuery = req.supabase.from('poac_wallet_visit_stamps')
+        .select('id,membership_id,branch_id,stamp_number,stamps_added,created_at,card_cycle')
+        .eq('tenant_id', req.tenantId).order('created_at', { ascending: false }).limit(limit);
+      if (branchId) {
+        transactionsQuery = transactionsQuery.eq('branch_id', branchId);
+        visitsQuery = visitsQuery.eq('branch_id', branchId);
+      }
+      const [transactionsResult, visitsResult] = await Promise.all([transactionsQuery, visitsQuery]);
+      if (transactionsResult.error) throw transactionsResult.error;
+      if (visitsResult.error) throw visitsResult.error;
+
+      const sourceRows = [
+        ...(transactionsResult.data || []).map((row) => ({ ...row, activity_kind: 'transaction' })),
+        ...(visitsResult.data || []).map((row) => ({ ...row, activity_kind: 'visit' }))
+      ].sort((a, b) => new Date(b.created_at) - new Date(a.created_at)).slice(0, limit);
+      if (!sourceRows.length) {
+        const daily = Array.from({ length: 7 }, (_, index) => {
+          const date = new Date(); date.setUTCHours(0, 0, 0, 0); date.setUTCDate(date.getUTCDate() - (6 - index));
+          return { date: date.toISOString().slice(0, 10), points_earned: 0, points_redeemed: 0, visits: 0 };
+        });
+        return res.json({ activities: [], metrics: { points_earned: 0, points_redeemed: 0, visits: 0, customers: 0 }, daily, limit });
+      }
+
+      const membershipIds = [...new Set(sourceRows.map((row) => row.membership_id).filter(Boolean))];
+      const branchIds = [...new Set(sourceRows.map((row) => row.branch_id).filter(Boolean))];
+      const { data: memberships, error: membershipsError } = await req.supabase.from('poac_wallet_memberships')
+        .select('id,customer_id,program_id,points_balance,stamps_balance,card_number')
+        .eq('tenant_id', req.tenantId).in('id', membershipIds);
+      if (membershipsError) throw membershipsError;
+      const customerIds = [...new Set((memberships || []).map((row) => row.customer_id).filter(Boolean))];
+      const programIds = [...new Set((memberships || []).map((row) => row.program_id).filter(Boolean))];
+      const [customersResult, branchesResult, programsResult] = await Promise.all([
+        customerIds.length ? req.supabase.from('poac_wallet_customers').select('id,full_name,phone').eq('tenant_id', req.tenantId).in('id', customerIds) : Promise.resolve({ data: [], error: null }),
+        branchIds.length ? req.supabase.from('poac_wallet_branches').select('id,name').eq('tenant_id', req.tenantId).in('id', branchIds) : Promise.resolve({ data: [], error: null }),
+        programIds.length ? req.supabase.from('poac_wallet_loyalty_programs').select('id,name,earn_mode,max_stamps_per_card').eq('tenant_id', req.tenantId).in('id', programIds) : Promise.resolve({ data: [], error: null })
+      ]);
+      for (const result of [customersResult, branchesResult, programsResult]) if (result.error) throw result.error;
+      const membershipById = new Map((memberships || []).map((row) => [row.id, row]));
+      const customerById = new Map((customersResult.data || []).map((row) => [row.id, row]));
+      const branchById = new Map((branchesResult.data || []).map((row) => [row.id, row.name]));
+      const programById = new Map((programsResult.data || []).map((row) => [row.id, row]));
+      const activities = sourceRows.map((row) => {
+        const membership = membershipById.get(row.membership_id) || {};
+        const customer = customerById.get(membership.customer_id) || {};
+        const program = programById.get(membership.program_id) || {};
+        const isVisit = row.activity_kind === 'visit';
+        return {
+          id: row.id,
+          kind: isVisit ? 'visit' : row.entry_type,
+          created_at: row.created_at,
+          customer_name: customer.full_name || '—',
+          customer_phone: customer.phone || '—',
+          branch_name: branchById.get(row.branch_id) || '—',
+          branch_id: row.branch_id || null,
+          program_name: program.name || 'برنامج الولاء',
+          earn_mode: program.earn_mode || 'purchase',
+          amount: isVisit ? Number(row.stamps_added || 1) : Number(row.points_delta || 0),
+          unit: isVisit ? 'زيارة' : 'نقطة',
+          description: isVisit ? `زيارة رقم ${Number(row.stamp_number || 0)}` : (row.reason || (row.entry_type === 'redeem' ? 'صرف نقاط' : 'معاملة نقاط')),
+          current_balance: Number(isVisit ? membership.stamps_balance || 0 : membership.points_balance || 0),
+          points_balance: Number(membership.points_balance || 0),
+          stamps_balance: Number(membership.stamps_balance || 0),
+          max_stamps_per_card: Number(program.max_stamps_per_card || 10),
+          card_number: membership.card_number || '—'
+        };
+      });
+
+      const today = new Date(); today.setUTCHours(0, 0, 0, 0);
+      const firstDay = new Date(today); firstDay.setUTCDate(firstDay.getUTCDate() - 6);
+      const dailyMap = new Map();
+      for (let index = 0; index < 7; index += 1) {
+        const date = new Date(firstDay); date.setUTCDate(date.getUTCDate() + index);
+        const key = date.toISOString().slice(0, 10);
+        dailyMap.set(key, { date: key, points_earned: 0, points_redeemed: 0, visits: 0 });
+      }
+      const metrics = { points_earned: 0, points_redeemed: 0, visits: 0, customers: 0 };
+      const recentCustomerIds = new Set();
+      const membershipCustomerMap = new Map((memberships || []).map((row) => [row.id, row.customer_id]));
+      for (const row of sourceRows) {
+        const key = new Date(row.created_at).toISOString().slice(0, 10);
+        const day = dailyMap.get(key);
+        if (membershipCustomerMap.has(row.membership_id)) recentCustomerIds.add(membershipCustomerMap.get(row.membership_id));
+        if (!day) continue;
+        if (row.activity_kind === 'visit') {
+          const value = Number(row.stamps_added || 1); day.visits += value; metrics.visits += value;
+        } else if (Number(row.points_delta) > 0) {
+          day.points_earned += Number(row.points_delta); metrics.points_earned += Number(row.points_delta);
+        } else if (Number(row.points_delta) < 0) {
+          day.points_redeemed += Math.abs(Number(row.points_delta)); metrics.points_redeemed += Math.abs(Number(row.points_delta));
+        }
+      }
+      metrics.customers = recentCustomerIds.size;
+      return res.json({ activities, metrics, daily: [...dailyMap.values()], limit });
+    } catch (error) { next(error); }
+  });
 
   // Tenant-scoped visit ledger for the employee workspace. Customer details and balances
   // are fetched through the authenticated tenant-scoped client so existing RLS remains active.

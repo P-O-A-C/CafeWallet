@@ -126,6 +126,24 @@
     .staff-visit-table .visit-phone{direction:ltr;text-align:right;font-variant-numeric:tabular-nums}
     .staff-visit-table tbody tr:last-child td{border-bottom:0}
     .staff-visit-table .empty-row{text-align:center;color:var(--muted);padding:22px}
+
+    .staff-activity-stats{margin:14px 0 16px;grid-template-columns:repeat(4,minmax(0,1fr))}
+    .staff-activity-stats .metric b{font-size:22px}
+    .staff-activity-charts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:12px 0 16px}
+    .staff-chart-card{border:1px solid var(--line);border-radius:14px;padding:14px;background:#fbfcfa;min-width:0}
+    .staff-chart-card h3{margin:0 0 14px;color:var(--green)}
+    .staff-chart-bars{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:7px;align-items:end;min-height:150px}
+    .staff-chart-day{display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:5px;min-width:0;height:142px}
+    .staff-chart-track{height:104px;width:100%;max-width:34px;background:#edf1ed;border-radius:8px 8px 3px 3px;display:flex;align-items:flex-end;overflow:hidden}
+    .staff-chart-fill{width:100%;min-height:0;border-radius:7px 7px 2px 2px;background:linear-gradient(180deg,#c9a65b,#a88743)}
+    .staff-chart-fill.visits{background:linear-gradient(180deg,#3b8069,#173f35)}
+    .staff-chart-day b{font-size:10px;color:var(--ink);font-variant-numeric:tabular-nums}
+    .staff-chart-day small{font-size:9px;color:var(--muted);white-space:nowrap}
+    .staff-activity-legend{display:flex;gap:14px;flex-wrap:wrap;font-size:11px;color:var(--muted);margin-top:8px}
+    .staff-activity-legend span{display:inline-flex;align-items:center;gap:6px}.staff-activity-legend i{width:9px;height:9px;border-radius:3px;display:inline-block;background:#b99750}.staff-activity-legend i.visits{background:#23624e}
+    @media(max-width:760px){.staff-activity-charts{grid-template-columns:1fr}.staff-activity-stats{grid-template-columns:repeat(2,minmax(0,1fr))}}
+    @media(max-width:430px){.staff-chart-bars{gap:4px}.staff-chart-day small{font-size:8px}.staff-chart-day b{font-size:9px}.staff-activity-stats .metric{padding:12px}}
+
     @media(max-width:520px){#platformStaffAssignmentPanel .grid{grid-template-columns:1fr}.staff-visit-table{font-size:11px}}
 
   </style>
@@ -148,7 +166,7 @@
 
     <section id="platformPanel" class="panel hidden">
       <div class="section-heading"><div><span class="eyebrow">PLATFORM CONTROL</span><h2>إدارة شركات POAC</h2><p class="muted">إنشاء الشركات والتحكم في حالة اشتراكاتها.</p></div><span class="tag">Super Admin</span></div>
-      <div class="grid"><div><label>اسم الشركة</label><input id="tenantName"></div><div><label>الرابط المختصر (Slug)</label><input id="tenantSlug" placeholder="dinas-corner"></div><div><label>بريد مالك الشركة</label><input id="ownerEmail" type="email"></div></div>
+      <div class="grid"><div><label>اسم الشركة</label><input id="tenantName"></div><div><label>الرابط المختصر (Slug)</label><input id="tenantSlug" placeholder="example-business"></div><div><label>بريد مالك الشركة</label><input id="ownerEmail" type="email"></div></div>
       <button id="createTenantBtn" class="gold">إنشاء الشركة ودعوة المالك</button>
       <div class="row subsection"><h3>الشركات والاشتراكات اليدوية</h3><button id="refreshTenantsBtn" class="secondary">تحديث القائمة</button></div><div id="platformTenants" class="items"></div>
       <div class="panel subsection" id="platformStaffAssignmentPanel">
@@ -187,7 +205,7 @@
       </section>
 
       <section id="staffActions" class="staff-action-card subsection">
-        <div class="section-heading"><div><h2 id="staffActionTitle">تسجيل الزيارة</h2><p id="staffActionDescription" class="muted">كل زيارة تمنح العميل نقطة واحدة، والبطاقة تكتمل عند 10 زيارات.</p></div><span class="tag">Dina's Corner</span></div>
+        <div class="section-heading"><div><h2 id="staffActionTitle">تسجيل الزيارة</h2><p id="staffActionDescription" class="muted">سجّل الزيارة أو عملية البيع بعد التحقق من بطاقة العميل.</p></div><span class="tag" id="staffProgramBadge">برنامج الولاء</span></div>
         <div id="visitPanel" class="hidden">
           <input id="visitMembership" type="hidden">
           <label class="branch-label">⌖ الفرع الذي تمت فيه الزيارة</label><select id="visitBranchSelect"><option value="">اختر الفرع</option></select>
@@ -196,22 +214,22 @@
         </div>
         <div id="recordSalePanel" class="hidden">
           <label>رقم العضوية</label><input id="saleMembership" placeholder="يُملأ بعد مسح البطاقة">
-          <div class="grid"><div><label>قيمة الفاتورة</label><input id="saleAmount" type="number" min="0.01" step="0.01"></div><div><label>رقم الفاتورة (اختياري)</label><input id="saleReference"></div></div>
+          <div class="grid"><div><label>قيمة الفاتورة</label><input id="saleAmount" type="number" min="0.01" step="0.01"></div><div><label>رقم الفاتورة (اختياري)</label><input id="saleReference"></div></div><label for="saleBranchSelect">الفرع</label><select id="saleBranchSelect"><option value="">اختر الفرع</option></select>
           <button id="recordSaleBtn" class="gold action-submit">تسجيل البيع واحتساب النقاط</button><div id="saleStatus" class="status hidden"></div>
         </div>
       </section>
 
       <section id="staffVisitHistoryPanel" class="panel subsection hidden">
-        <div class="section-heading"><div><span class="eyebrow">CUSTOMER VISITS</span><h2>سجل زيارات العملاء</h2><p class="muted">اسم العميل ورقم الهاتف وتاريخ كل زيارة ورصيد نقاط/زيارات البطاقة.</p></div><button id="refreshStaffHistoryBtn" type="button" class="secondary">تحديث السجل</button></div>
+        <div class="section-heading"><div><span class="eyebrow">STAFF ACTIVITY</span><h2>سجل نقاط وزيارات العملاء</h2><p class="muted">كل عملية بالنقاط أو الزيارات، مع اسم العميل ورقم الهاتف والفرع والرصيد الحالي.</p></div><button id="refreshStaffHistoryBtn" type="button" class="secondary">تحديث السجل</button></div>
         <div class="grid">
           <div><label for="staffHistorySearch">بحث بالاسم أو رقم الهاتف</label><input id="staffHistorySearch" type="search" placeholder="اكتب اسم العميل أو رقم الهاتف"></div>
           <div><label for="staffHistoryBranchSelect">تصفية حسب الفرع</label><select id="staffHistoryBranchSelect"><option value="">كل الفروع</option></select></div>
         </div>
-        <div id="staffVisitHistoryMeta" class="muted subsection" aria-live="polite">جارٍ تحميل سجل الزيارات...</div>
+        <div id="staffVisitHistoryMeta" class="muted subsection" aria-live="polite">جارٍ تحميل سجل النقاط والزيارات...</div><div id="staffActivityStats" class="metrics staff-activity-stats"></div><div class="staff-activity-charts"><article class="staff-chart-card"><h3>النقاط المكتسبة خلال آخر 7 أيام</h3><div id="staffPointsChart" class="staff-chart-bars"></div></article><article class="staff-chart-card"><h3>الزيارات المسجلة خلال آخر 7 أيام</h3><div id="staffVisitsChart" class="staff-chart-bars"></div></article></div>
         <div class="staff-visit-table-wrap">
           <table class="staff-visit-table">
-            <thead><tr><th>التاريخ</th><th>اسم العميل</th><th>رقم الهاتف</th><th>الفرع</th><th>الزيارة</th><th>الرصيد الحالي</th></tr></thead>
-            <tbody id="staffVisitHistoryRows"><tr><td colspan="6">جارٍ تحميل سجل الزيارات...</td></tr></tbody>
+            <thead><tr><th>التاريخ</th><th>اسم العميل</th><th>رقم الهاتف</th><th>الفرع</th><th>البرنامج</th><th>العملية</th><th>النقاط / الزيارات</th><th>الرصيد الحالي</th></tr></thead>
+            <tbody id="staffVisitHistoryRows"><tr><td colspan="8">جارٍ تحميل سجل النقاط والزيارات...</td></tr></tbody>
           </table>
         </div>
         <div id="staffVisitHistoryStatus" class="status hidden" role="status" aria-live="polite"></div>
@@ -219,7 +237,7 @@
 
       <div id="businessAdminWorkspace" class="hidden">
         <div class="panel"><div class="section-heading"><div><span class="eyebrow">BUSINESS OVERVIEW</span><h2>ملخص النشاط</h2></div></div><div id="metrics" class="metrics"></div></div>
-        <div id="visitRewardSettingsPanel" class="panel hidden"><h2>مكافأة إكمال 10 زيارات</h2><p class="muted">حدد الهدية أو العرض الذي سيظهر في القسيمة التي يحصل عليها العميل عند إكمال الكارت. لا يتم افتراض هدية تلقائياً.</p><div class="grid"><div><label>اسم الهدية / المكافأة</label><input id="visitRewardTitle" maxlength="100" placeholder="مثال: مشروب مجاني أو قطعة حلوى"></div><div><label>صلاحية القسيمة بالأيام</label><input id="visitRewardValidityDays" type="number" min="1" max="365" value="30"></div></div><label>تفاصيل القسيمة (اختياري)</label><textarea id="visitRewardDescription" rows="2" maxlength="500" placeholder="تفاصيل وشروط استلام الهدية"></textarea><button id="saveVisitRewardBtn" class="gold">حفظ مكافأة الزيارات</button><div id="visitRewardSettingsStatus" class="status hidden"></div></div>
+        <div id="visitRewardSettingsPanel" class="panel hidden"><h2>مكافأة إكمال بطاقة الزيارات</h2><p class="muted">حدد الهدية أو العرض الذي سيظهر في القسيمة التي يحصل عليها العميل عند إكمال الكارت. لا يتم افتراض هدية تلقائياً.</p><div class="grid"><div><label>اسم الهدية / المكافأة</label><input id="visitRewardTitle" maxlength="100" placeholder="مثال: مشروب مجاني أو قطعة حلوى"></div><div><label>صلاحية القسيمة بالأيام</label><input id="visitRewardValidityDays" type="number" min="1" max="365" value="30"></div></div><label>تفاصيل القسيمة (اختياري)</label><textarea id="visitRewardDescription" rows="2" maxlength="500" placeholder="تفاصيل وشروط استلام الهدية"></textarea><button id="saveVisitRewardBtn" class="gold">حفظ مكافأة الزيارات</button><div id="visitRewardSettingsStatus" class="status hidden"></div></div>
         <div id="brandingPanel" class="panel hidden"><h2>هوية بطاقة الولاء</h2><p class="muted">تظهر هذه البيانات على بطاقات Google وApple.</p><div class="grid"><div><label>اسم النشاط الظاهر</label><input id="brandingName" maxlength="80"></div><div><label>رابط الشعار PNG</label><input id="brandingLogo" type="url" placeholder="https://example.com/logo.png"></div><div><label>اللون الأساسي</label><input id="brandingPrimary" type="text" value="#173F35"></div><div><label>اللون المميز</label><input id="brandingAccent" type="text" value="#C9A65B"></div><div><label>لغة البطاقة الافتراضية</label><select id="brandingLanguage"><option value="ar">العربية</option><option value="en">English</option></select></div></div><button id="saveBrandingBtn">حفظ الهوية ومزامنة البطاقات</button><div id="brandingStatus" class="status hidden"></div></div>
         <div id="teamPanel" class="panel hidden"><h2>فريق العمل والصلاحيات</h2><p class="muted">المالك والمدير فقط يمكنهما دعوة المستخدمين.</p><div class="grid"><div><label>البريد الإلكتروني للموظف</label><input id="teamEmail" type="email"></div><div><label>الصلاحية</label><select id="teamRole"><option value="staff">موظف</option><option value="cashier">كاشير</option><option value="marketer">تسويق</option><option value="analyst">تقارير</option><option value="manager">مدير</option></select></div></div><button id="inviteTeamBtn">دعوة عضو فريق</button><div id="teamStatus" class="status hidden"></div><div id="teamMembers" class="items"></div></div>
         <div class="grid">
@@ -241,6 +259,6 @@
 </main>
 <script src="https://cdn.jsdelivr.net/npm/qrcode@1.5.4/build/qrcode.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
-<script type="module" src="/app.mjs?v=20261220-staff-history1"></script>
+<script type="module" src="/app.mjs?v=20261220-universal-staff-dashboard1"></script>
 </body>
 </html>

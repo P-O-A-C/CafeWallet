@@ -15,7 +15,9 @@ let selectedStaffMembership = null;
 let latestIssuedVoucher = null;
 let pendingVisitRedeemKey = null;
 let pendingVisitRedeemIdentity = null;
-let staffVisitHistoryRows = [];
+let staffActivityRows = [];
+let staffActivityMetrics = { points_earned: 0, points_redeemed: 0, visits: 0, customers: 0 };
+let staffActivityDaily = [];
 
 async function api(path, options = {}) {
   const headers = new Headers(options.headers || {});
@@ -113,7 +115,7 @@ async function loadCustomerMemberships() {
       const titleLabel = isVisit ? 'بطاقة زيارات' : 'بطاقة نقاط';
       const progress = isVisit ? `<div class="card-stamp-label"><span>تقدم الزيارات</span><strong>${balance} من ${max}</strong></div><div class="card-stamps">${renderCardStamps(balance,max)}</div><div class="card-progress-track"><div class="card-progress-fill" style="width:${Math.round((balance/max)*100)}%"></div></div>` : `<div class="card-stamp-label"><span>رصيد نقاط الولاء</span><strong>${progressLabel}</strong></div>`;
       const visitMessage = isVisit
-        ? (balance >= max ? 'اكتملت الزيارات العشر. راجع الفرع لمعرفة المكافأة.' : balance === 0 ? 'ابدأ رحلتك بأول زيارة إلى دينا.' : `باقي ${max-balance} زيارة لإكمال البطاقة.`)
+        ? (balance >= max ? 'اكتملت الزيارات المطلوبة. راجع الفرع لمعرفة المكافأة.' : balance === 0 ? 'ابدأ رحلتك بأول زيارة إلى الفرع.' : `باقي ${max-balance} زيارة لإكمال البطاقة.`)
         : 'استخدم بطاقتك عند كل عملية شراء.';
       const active = m.status === 'active';
       const googleReady = Boolean(walletCapabilities?.google?.configured);
@@ -130,7 +132,7 @@ async function loadCustomerMemberships() {
       return `<article class="wallet-entry">
         <div class="digital-card" style="--card-primary:${primary};--card-accent:${accent}">
           <div class="digital-card-top"><div class="business-lockup"><span class="business-logo">${logoHtml}</span><div><strong>${esc(businessName)}</strong><small>LOYALTY MEMBERSHIP · POAC</small></div></div><span class="card-status">${active ? 'عضوية نشطة' : 'عضوية غير نشطة'}</span></div>
-          <div class="card-customer"><small>مرحباً بك</small><strong>${esc(customer.full_name || me?.profile?.full_name || 'عضو دينا')}</strong></div>
+          <div class="card-customer"><small>مرحباً بك</small><strong>${esc(customer.full_name || me?.profile?.full_name || 'عضو الشركة')}</strong></div>
           <div class="card-progress-value"><strong>${isVisit ? `${balance}<small style="font-size:15px;color:#dce6e0">/${max}</small>` : Number(m.points_balance || 0).toLocaleString('en-US')}</strong><span>${isVisit ? 'زيارة مسجلة' : 'نقطة ولاء'}</span></div>
           ${progress}
           <div class="wallet-card-lower"><div class="wallet-card-note"><strong>${esc(titleLabel)}</strong>${esc(visitMessage)}<br>أظهر رمز QR للموظف عند الزيارة.</div><div class="qr-box" data-wallet-qr="${esc(m.qr_token || '')}"><canvas width="82" height="82" aria-label="رمز عضوية العميل"></canvas></div></div>
@@ -195,35 +197,70 @@ async function loadTeam() {
   const result = await api('/business/team');
   $('teamMembers').innerHTML = (result.members || []).map((member) => `<div class="item"><div><b>${esc(member.email || member.user_id)}</b><small>${esc(member.role)} · ${esc(member.status)}</small></div>${member.status === 'active' && member.role !== 'owner' ? `<button class="secondary" data-team-user="${esc(member.user_id)}" data-next-status="suspended">إيقاف</button>` : member.status === 'suspended' ? `<button data-team-user="${esc(member.user_id)}" data-next-status="active">تفعيل</button>` : ''}</div>`).join('') || '<div class="muted">لا يوجد أعضاء فريق مسجلون.</div>';
 }
+function renderStaffChart(targetId, daily, key, variant = '') {
+  const target = $(targetId);
+  if (!target) return;
+  const values = daily.map((item) => Number(item[key] || 0));
+  const max = Math.max(1, ...values);
+  target.innerHTML = daily.map((item, index) => {
+    const value = values[index];
+    const height = value > 0 ? Math.max(5, Math.round((value / max) * 100)) : 0;
+    const date = new Date(`${item.date}T12:00:00Z`);
+    const label = Number.isNaN(date.getTime()) ? '—' : date.toLocaleDateString('ar-EG', { day: 'numeric', month: 'short', timeZone: 'UTC' });
+    return `<div class="staff-chart-day" title="${esc(label)}: ${value.toLocaleString('en-US')}"><div class="staff-chart-track"><div class="staff-chart-fill ${variant}" style="height:${height}%"></div></div><b>${value.toLocaleString('en-US')}</b><small>${esc(label)}</small></div>`;
+  }).join('');
+}
 function renderStaffVisitHistory() {
   const query = ($('staffHistorySearch')?.value || '').trim().toLocaleLowerCase('ar');
-  const filtered = staffVisitHistoryRows.filter((item) => {
+  const filtered = staffActivityRows.filter((item) => {
     const name = String(item.customer_name || '').toLocaleLowerCase('ar');
     const phone = String(item.customer_phone || '').toLowerCase();
-    return !query || name.includes(query) || phone.includes(query);
+    const card = String(item.card_number || '').toLowerCase();
+    return !query || name.includes(query) || phone.includes(query) || card.includes(query);
   });
   $('staffVisitHistoryRows').innerHTML = filtered.length ? filtered.map((item) => {
-    const current = Number(item.current_balance || 0);
-    const max = Number(item.max_stamps_per_card || 10);
-    const balanceText = item.earn_mode === 'visit' ? `${current} / ${max}` : `${Number(item.points_balance || 0).toLocaleString('en-US')} نقطة`;
-    return `<tr><td>${esc(formatTransactionDate(item.created_at))}</td><td class="visit-customer">${esc(item.customer_name || '—')}</td><td class="visit-phone" dir="ltr">${esc(item.customer_phone || '—')}</td><td>${esc(item.branch_name || '—')}</td><td>${Number(item.stamp_number || 0)} (+${Number(item.stamps_added || 1)})</td><td class="visit-balance">${esc(balanceText)}</td></tr>`;
-  }).join('') : `<tr><td colspan="6" class="empty-row">${staffVisitHistoryRows.length ? 'لا توجد نتائج مطابقة للبحث.' : 'لا توجد زيارات مسجلة حتى الآن.'}</td></tr>`;
-  $('staffVisitHistoryMeta').textContent = `عدد الزيارات المعروضة: ${filtered.length} من ${staffVisitHistoryRows.length} · يتم عرض أحدث الزيارات أولاً.`;
+    const isVisit = item.kind === 'visit';
+    const amount = Number(item.amount || 0);
+    const valueText = isVisit
+      ? `+${amount.toLocaleString('en-US')} زيارة`
+      : `${amount > 0 ? '+' : ''}${amount.toLocaleString('en-US')} نقطة`;
+    const operation = isVisit ? 'تسجيل زيارة' : item.kind === 'redeem' ? 'صرف نقاط' : item.kind === 'reversal' ? 'عكس معاملة' : item.kind === 'adjustment' ? 'تعديل رصيد' : 'نقاط مكتسبة';
+    const balance = item.earn_mode === 'visit'
+      ? `${Number(item.stamps_balance || 0).toLocaleString('en-US')} / ${Number(item.max_stamps_per_card || 10)}`
+      : `${Number(item.points_balance || 0).toLocaleString('en-US')} نقطة`;
+    return `<tr><td>${esc(formatTransactionDate(item.created_at))}</td><td class="visit-customer">${esc(item.customer_name || '—')}</td><td class="visit-phone" dir="ltr">${esc(item.customer_phone || '—')}</td><td>${esc(item.branch_name || '—')}</td><td>${esc(item.program_name || 'برنامج الولاء')}</td><td>${operation}</td><td class="visit-balance ${amount < 0 ? 'negative' : 'positive'}">${esc(valueText)}</td><td>${esc(balance)}</td></tr>`;
+  }).join('') : `<tr><td colspan="8" class="empty-row">${staffActivityRows.length ? 'لا توجد نتائج مطابقة للبحث.' : 'لا توجد نقاط أو زيارات مسجلة حتى الآن.'}</td></tr>`;
+  $('staffVisitHistoryMeta').textContent = `عدد العمليات المعروضة: ${filtered.length} من ${staffActivityRows.length} · أحدث العمليات أولاً (حتى ${staffActivityLimitLabel}).`;
+  const metrics = staffActivityMetrics || {};
+  $('staffActivityStats').innerHTML = [
+    ['النقاط المكتسبة – 7 أيام', metrics.points_earned || 0],
+    ['النقاط المصروفة – 7 أيام', metrics.points_redeemed || 0],
+    ['الزيارات – 7 أيام', metrics.visits || 0],
+    ['عملاء في السجل', metrics.customers || 0]
+  ].map(([label, value]) => `<div class="metric"><span>${label}</span><b>${Number(value).toLocaleString('en-US')}</b></div>`).join('');
+  renderStaffChart('staffPointsChart', staffActivityDaily, 'points_earned');
+  renderStaffChart('staffVisitsChart', staffActivityDaily, 'visits', 'visits');
 }
+const staffActivityLimitLabel = 400;
 async function loadStaffVisitHistory() {
   if (!activeTenant) return;
   const branchId = $('staffHistoryBranchSelect')?.value || '';
-  const query = branchId ? `?branch_id=${encodeURIComponent(branchId)}&limit=250` : '?limit=250';
-  $('staffVisitHistoryMeta').textContent = 'جارٍ تحميل سجل الزيارات...';
+  const query = new URLSearchParams({ limit: String(staffActivityLimitLabel) });
+  if (branchId) query.set('branch_id', branchId);
+  $('staffVisitHistoryMeta').textContent = 'جارٍ تحميل سجل النقاط والزيارات...';
   try {
-    const result = await api(`/staff/visit-history${query}`);
-    staffVisitHistoryRows = result.visits || [];
+    const result = await api(`/staff/activity?${query.toString()}`);
+    staffActivityRows = result.activities || [];
+    staffActivityMetrics = result.metrics || { points_earned: 0, points_redeemed: 0, visits: 0, customers: 0 };
+    staffActivityDaily = result.daily || [];
     renderStaffVisitHistory();
     hideStatus('staffVisitHistoryStatus');
   } catch (error) {
-    staffVisitHistoryRows = [];
+    staffActivityRows = [];
+    staffActivityMetrics = { points_earned: 0, points_redeemed: 0, visits: 0, customers: 0 };
+    staffActivityDaily = [];
     renderStaffVisitHistory();
-    showStatus('staffVisitHistoryStatus', `تعذر تحميل سجل الزيارات: ${error.message}`, true);
+    showStatus('staffVisitHistoryStatus', `تعذر تحميل سجل النقاط والزيارات: ${error.message}`, true);
   }
 }
 
@@ -240,11 +277,11 @@ async function loadTenant(tenantId) {
   const canViewBusiness = ['owner','manager','staff','cashier','analyst'].includes(role);
   $('staffWorkspace').classList.toggle('hidden', !canUseStaffTools);
   $('staffActions').classList.toggle('hidden', !canUseStaffTools);
-  $('staffVisitHistoryPanel').classList.add('hidden');
+  $('staffVisitHistoryPanel').classList.toggle('hidden', !canUseStaffTools);
   $('businessAdminWorkspace').classList.toggle('hidden', !canManageBusiness);
   $('teamPanel')?.classList.toggle('hidden', !canManageBusiness);
   $('brandingPanel')?.classList.toggle('hidden', !canManageBusiness);
-  $('staffBusinessLabel').textContent = `${business?.poac_wallet_tenants?.name || 'الشركة المحددة'} · ${isEmployee ? 'مساحة تسجيل الزيارات' : 'معاينة عمليات الموظفين وإدارة النشاط'}`;
+  $('staffBusinessLabel').textContent = `${business?.poac_wallet_tenants?.name || 'الشركة المحددة'} · ${isEmployee ? 'مساحة الموظف: تسجيل العملاء ومتابعة النقاط والزيارات' : 'إدارة النشاط ومتابعة عمليات الموظفين'}`;
   const managerRoleOption = document.querySelector('#teamRole option[value="manager"]');
   if (managerRoleOption) managerRoleOption.disabled = role !== 'owner';
   const [summary, programs, memberships, branches] = await Promise.all([
@@ -265,7 +302,7 @@ async function loadTenant(tenantId) {
     hideStatus('visitRewardSettingsStatus');
   }
   $('visitPanel')?.classList.toggle('hidden', !visitMode);
-  $('staffVisitHistoryPanel')?.classList.toggle('hidden', !(canUseStaffTools && visitMode));
+  $('staffVisitHistoryPanel')?.classList.toggle('hidden', !canUseStaffTools);
   $('recordSalePanel')?.classList.toggle('hidden', visitMode);
   $('awardPointsPanel')?.classList.toggle('hidden', visitMode);
   $('rewardPanel')?.classList.toggle('hidden', visitMode);
@@ -275,21 +312,24 @@ async function loadTenant(tenantId) {
   $('visitBranchSelect').innerHTML = '<option value="">اختر الفرع</option>' + branchOptions;
   $('enrollBranchSelect').innerHTML = '<option value="">اختر الفرع لعرض QR التسجيل</option>' + branchOptions;
   $('staffHistoryBranchSelect').innerHTML = '<option value="">كل الفروع</option>' + branchOptions;
+  $('saleBranchSelect').innerHTML = '<option value="">اختر الفرع</option>' + branchOptions;
   const defaultBranch = (branches.branches || []).some((branch) => branch.id === previousBranch) ? previousBranch : (branches.branches || [])[0]?.id || '';
   const enrollBranch = (branches.branches || []).some((branch) => branch.id === previousEnrollBranch) ? previousEnrollBranch : defaultBranch;
   $('visitBranchSelect').value = defaultBranch;
+  $('saleBranchSelect').value = defaultBranch;
   $('enrollBranchSelect').value = enrollBranch;
   $('enrollQrWrap').classList.add('hidden');
   await renderEnrollmentQr();
   $('staffActionTitle').textContent = visitMode ? 'تسجيل الزيارة' : 'تسجيل عملية البيع';
+  $('staffProgramBadge').textContent = `${business?.poac_wallet_tenants?.name || 'الشركة'} · ${activeProgram?.name || 'برنامج الولاء'}`;
   $('staffActionDescription').textContent = visitMode
     ? `كل زيارة تمنح العميل ${Number(activeProgram?.stamps_per_visit || 1)} نقطة زيارة، والبطاقة تكتمل عند ${Number(activeProgram?.max_stamps_per_card || 10)} زيارات.`
     : 'سجّل عملية البيع بعد التأكد من بطاقة العميل.';
   const balanceMetric = visitMode ? ['الزيارات المسجلة', summary.outstandingStamps] : ['النقاط المتداولة', summary.outstandingPoints];
   $('metrics').innerHTML = [['العملاء',summary.customers],['العضويات',summary.memberships],['الفروع',summary.branches],balanceMetric].map(([label,value]) => `<div class="metric"><span>${label}</span><b>${Number(value).toLocaleString('en-US')}</b></div>`).join('');
   $('programSelect').innerHTML = (programs.programs || []).map((p) => `<option value="${esc(p.id)}">${esc(p.name)}${p.earn_mode === 'visit' ? ` — ${Number(p.stamps_per_visit || 1)} نقطة/زيارة · ${Number(p.max_stamps_per_card || 10)} نقاط` : ''}</option>`).join('');
-  if (canUseStaffTools && visitMode) await loadStaffVisitHistory();
-  else staffVisitHistoryRows = [];
+  if (canUseStaffTools) await loadStaffVisitHistory();
+  else { staffActivityRows = []; staffActivityDaily = []; staffActivityMetrics = { points_earned: 0, points_redeemed: 0, visits: 0, customers: 0 }; }
   $('memberships').innerHTML = (memberships.memberships || []).map((m) => {
     const program = m.poac_wallet_loyalty_programs || activeProgram || {};
     const progress = program.earn_mode === 'visit'
@@ -306,7 +346,7 @@ function renderStaffVoucher(voucher) {
   const status = voucher.voucher_status || voucher.status || 'issued';
   const statusLabel = status === 'used' ? 'تم تسليم الهدية' : status === 'expired' ? 'انتهت صلاحية القسيمة' : 'القسيمة جاهزة للصرف';
   const expires = voucher.voucher_expires_at ? new Date(voucher.voucher_expires_at).toLocaleDateString('ar-EG') : 'بدون تاريخ انتهاء';
-  return `<section class="voucher-ticket print-voucher"><div><h4>قسيمة مكافأة Dina's Corner</h4><b>${esc(voucher.reward_title || voucher.reward_title_snapshot || 'مكافأة إكمال 10 زيارات')}</b><div class="voucher-meta">العميل: ${esc(voucher.customer_name || 'عضو Dina’s Corner')}</div><div class="voucher-code">${esc(voucher.voucher_code)}</div><div class="voucher-meta">${esc(voucher.reward_description || voucher.reward_description_snapshot || '')}<br>رقم البطاقة: ${esc(voucher.card_cycle || '—')}<br>صالحة حتى: ${esc(expires)}<br>الحالة: ${statusLabel}</div></div><div class="voucher-qr" data-staff-voucher-qr="${esc(voucher.voucher_code)}"><canvas width="86" height="86"></canvas></div></section><div class="voucher-buttons"><button type="button" class="secondary" data-copy-voucher="${esc(voucher.voucher_code)}">نسخ كود الفاوتشر</button><button type="button" class="secondary" data-print-voucher>طباعة الفاوتشر</button>${status === 'issued' ? `<button type="button" class="gold" data-use-voucher="${esc(voucher.redemption_id)}">تأكيد تسليم الهدية للعميل</button>` : `<span class="voucher-status ${status === 'used' ? 'used' : status === 'expired' ? 'expired' : ''}">${statusLabel}</span>`}</div>`;
+  return `<section class="voucher-ticket print-voucher"><div><h4>قسيمة مكافأة ${esc(me?.businesses?.find((item) => item.tenant_id === activeTenant)?.poac_wallet_tenants?.name || 'الشركة')}</h4><b>${esc(voucher.reward_title || voucher.reward_title_snapshot || 'مكافأة بطاقة الزيارات')}</b><div class="voucher-meta">العميل: ${esc(voucher.customer_name || 'عضو الشركة')}</div><div class="voucher-code">${esc(voucher.voucher_code)}</div><div class="voucher-meta">${esc(voucher.reward_description || voucher.reward_description_snapshot || '')}<br>رقم البطاقة: ${esc(voucher.card_cycle || '—')}<br>صالحة حتى: ${esc(expires)}<br>الحالة: ${statusLabel}</div></div><div class="voucher-qr" data-staff-voucher-qr="${esc(voucher.voucher_code)}"><canvas width="86" height="86"></canvas></div></section><div class="voucher-buttons"><button type="button" class="secondary" data-copy-voucher="${esc(voucher.voucher_code)}">نسخ كود الفاوتشر</button><button type="button" class="secondary" data-print-voucher>طباعة الفاوتشر</button>${status === 'issued' ? `<button type="button" class="gold" data-use-voucher="${esc(voucher.redemption_id)}">تأكيد تسليم الهدية للعميل</button>` : `<span class="voucher-status ${status === 'used' ? 'used' : status === 'expired' ? 'expired' : ''}">${statusLabel}</span>`}</div>`;
 }
 
 function formatCustomerDate(value) {
@@ -333,7 +373,7 @@ function renderStaffMember(m) {
     ? `<div class="staff-progress"><div class="progress-top"><span>تقدم بطاقة الزيارات</span><strong>${balance} / ${max}</strong></div><div class="stamp-grid">${Array.from({length:max},(_,i)=>`<span class="stamp ${i<balance?'filled':''}">${i<balance?'✓':i+1}</span>`).join('')}</div></div>`
     : `<div class="staff-progress"><div class="progress-top"><span>رصيد النقاط الحالي</span><strong>${Number(m.points_balance || 0).toLocaleString('en-US')} نقطة</strong></div></div>`;
   const canRedeemVisit = isVisit && balance >= max && Boolean(activeVisitReward?.id) && m.status === 'active';
-  const visitRewardAction = isVisit ? `<div class="visit-reward-action"><h4>مكافأة إكمال البطاقة</h4><p>${activeVisitReward?.title ? `المكافأة الحالية: <b>${esc(activeVisitReward.title)}</b>.` : 'لم يحدد مدير الشركة الهدية بعد.'} ${balance >= max ? 'اكتملت الزيارات العشر ويمكن إصدار قسيمة فريدة.' : `باقي ${max - balance} زيارة لاستحقاق المكافأة.`}</p><button id="redeemVisitCardBtn" data-membership-id="${esc(m.id)}" class="gold" ${canRedeemVisit && $('visitBranchSelect')?.value ? '' : 'disabled'}>إصدار الفاوتشر وصرف مكافأة الزيارات</button><small>${!activeVisitReward ? 'اطلب من مدير دينا تحديد الهدية من إعدادات مكافأة الزيارات.' : balance >= max ? 'سيتم إصدار كود قسيمة خاص بالعميل وبدء دورة جديدة من 10 زيارات.' : 'زر الصرف يتفعل تلقائياً بعد إكمال 10 زيارات.'}</small></div>` : '';
+  const visitRewardAction = isVisit ? `<div class="visit-reward-action"><h4>مكافأة إكمال البطاقة</h4><p>${activeVisitReward?.title ? `المكافأة الحالية: <b>${esc(activeVisitReward.title)}</b>.` : 'لم يحدد مدير الشركة الهدية بعد.'} ${balance >= max ? 'اكتمل عدد الزيارات المطلوب ويمكن إصدار قسيمة فريدة.' : `باقي ${max - balance} زيارة لاستحقاق المكافأة.`}</p><button id="redeemVisitCardBtn" data-membership-id="${esc(m.id)}" class="gold" ${canRedeemVisit && $('visitBranchSelect')?.value ? '' : 'disabled'}>إصدار الفاوتشر وصرف مكافأة الزيارات</button><small>${!activeVisitReward ? 'اطلب من مدير الشركة تحديد الهدية من إعدادات مكافأة الزيارات.' : balance >= max ? 'سيتم إصدار كود قسيمة خاص بالعميل وبدء دورة جديدة من الزيارات.' : 'زر الصرف يتفعل تلقائياً بعد إكمال البطاقة.'}</small></div>` : '';
   const serverLatestVoucher = (m.vouchers || [])[0] || null;
   const localVoucher = latestIssuedVoucher?.membership_id === m.id ? latestIssuedVoucher : null;
   const selectedVoucher = localVoucher || (serverLatestVoucher ? {
@@ -358,7 +398,7 @@ function renderStaffMember(m) {
     }).join('')}</div></section>` : '<div class="staff-history empty-history"><h3>تاريخ المعاملات والزيارات</h3><p class="muted">لا توجد معاملات مسجلة لهذا العميل حتى الآن.</p></div>';
   $('staffMemberDetails').innerHTML = `
     <div class="matched-member"><span class="member-avatar">${esc(initial)}</span><div><h3>${esc(name)}</h3><p>رقم الهاتف: <b dir="ltr">${esc(customer.phone || 'غير مسجل')}</b></p><p>تاريخ الميلاد: ${esc(formatCustomerDate(customer.birth_date))}</p><p>رقم العضوية: ${esc(m.card_number || '—')}</p></div><span class="tag">${m.status === 'active' ? 'نشطة' : 'غير نشطة'}</span></div>
-    <div class="staff-customer-summary"><div><span>عدد النقاط الحالي</span><b>${displayPoints.toLocaleString('en-US')}</b></div><div><span>زيارات البطاقة</span><b>${Number(m.stamps_balance || 0)} / ${max}</b></div><div><span>برنامج الولاء</span><b>${esc(program.name || (isVisit ? 'بطاقة زيارات' : 'برنامج نقاط'))}</b></div></div>
+    <div class="staff-customer-summary"><div><span>${isVisit ? 'زيارات البطاقة' : 'رصيد النقاط الحالي'}</span><b>${displayPoints.toLocaleString('en-US')}${isVisit ? ` / ${max}` : ''}</b></div><div><span>${isVisit ? 'دورة البطاقة' : 'حالة العضوية'}</span><b>${isVisit ? `رقم ${Number(m.visit_card_cycle || 1)}` : (m.status === 'active' ? 'نشطة' : 'غير نشطة')}</b></div><div><span>برنامج الولاء</span><b>${esc(program.name || (isVisit ? 'بطاقة زيارات' : 'برنامج نقاط'))}</b></div></div>
     ${progress}${visitRewardAction}${historyHtml}${voucherHtml}`;
   const staffVoucherQr = $('staffMemberDetails').querySelector('[data-staff-voucher-qr]');
   if (staffVoucherQr && window.QRCode?.toCanvas) window.QRCode.toCanvas(staffVoucherQr.querySelector('canvas'), staffVoucherQr.dataset.staffVoucherQr, { width: 86, margin: 0, errorCorrectionLevel: 'M' }).catch(() => {});
@@ -388,9 +428,8 @@ async function renderEnrollmentQr() {
   const branchId = $('enrollBranchSelect')?.value;
   const canvas = $('enrollQrCanvas');
   const programId = activeProgram?.id;
-  if (!branchId || !programId || !activeTenant || activeProgram?.earn_mode !== 'visit') {
+  if (!branchId || !programId || !activeTenant) {
     $('enrollQrWrap').classList.add('hidden');
-    if (activeProgram && activeProgram.earn_mode !== 'visit') showStatus('enrollQrStatus', 'رمز تسجيل الزيارات متاح عند اختيار برنامج الولاء بنظام الزيارات.');
     return;
   }
   const url = new URL(`${API_BASE}/enroll.html`);
@@ -584,7 +623,7 @@ $('recordVisitBtn').addEventListener('click', async () => {
     pendingVisitIdentity = null;
     showStatus('visitStatus', data.duplicate
       ? `الزيارة مسجلة بالفعل. رصيد الكارت ${data.stamp_balance} / ${data.max_stamps}.`
-      : `تم تسجيل الزيارة بنجاح. رصيد الكارت ${data.stamp_balance} / ${data.max_stamps}.${data.card_complete ? ' اكتملت الزيارات العشر؛ راجع سياسة المكافأة المعتمدة.' : ''}`);
+      : `تم تسجيل الزيارة بنجاح. رصيد الكارت ${data.stamp_balance} / ${data.max_stamps}.${data.card_complete ? ' اكتمل عدد الزيارات المطلوب؛ راجع سياسة المكافأة المعتمدة.' : ''}`);
     const scanToken = $('qrTokenInput').value.trim();
     await loadTenant(activeTenant);
     if (scanToken) await lookupStaffQr(scanToken);
@@ -593,7 +632,7 @@ $('recordVisitBtn').addEventListener('click', async () => {
 });
 $('recordSaleBtn').addEventListener('click', async () => {
   try {
-    const result = await api('/staff/record-sale',{method:'POST',body:JSON.stringify({membership_id:$('saleMembership').value.trim() || $('awardMembership').value.trim(),amount:Number($('saleAmount').value),sale_reference:$('saleReference').value.trim(),idempotency_key:`sale-${crypto.randomUUID()}`})});
+    const result = await api('/staff/record-sale',{method:'POST',body:JSON.stringify({membership_id:$('saleMembership').value.trim() || $('awardMembership').value.trim(),amount:Number($('saleAmount').value),sale_reference:$('saleReference').value.trim(),branch_id:$('saleBranchSelect').value || null,idempotency_key:`sale-${crypto.randomUUID()}`})});
     showStatus('saleStatus',`تم تسجيل البيع. النقاط المضافة: ${result.result.points_awarded}. الرصيد: ${result.result.points_balance}.`);
     await loadTenant(activeTenant);
   } catch(error) { showStatus('saleStatus',error.message,true); }
