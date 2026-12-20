@@ -112,6 +112,7 @@
     @media print{body *{visibility:hidden!important}.voucher-ticket.print-voucher,.voucher-ticket.print-voucher *{visibility:visible!important}.voucher-ticket.print-voucher{position:absolute!important;left:0!important;top:0!important;width:100%!important;max-width:650px!important;box-shadow:none!important;border:2px dashed #173f35!important}.voucher-buttons{display:none!important}}
 
     .enroll-qr-panel{margin:16px 0;padding:15px;border:1px dashed #c9d8ca;border-radius:16px;background:#f8faf7}.enroll-qr-panel h3{margin:0 0 4px;color:var(--green)}.enroll-qr-wrap{margin-top:12px;display:grid;justify-items:center;gap:9px}.enroll-qr-wrap canvas{max-width:100%;height:auto;background:#fff;padding:8px;border-radius:12px}.enroll-qr-wrap small{color:var(--muted);text-align:center}.enroll-qr-wrap input{direction:ltr;font-size:11px}.enroll-qr-wrap button{width:100%}
+    #qrReader{width:100%;max-width:420px;margin:10px auto;border-radius:14px;overflow:hidden}#qrReader video{width:100%!important;height:auto!important}
   </style>
 </head>
 <body>
@@ -122,6 +123,7 @@
 <main>
   <section id="loginPanel" class="panel login-card">
     <div class="login-title"><span class="brand-mark">P</span><div><span class="eyebrow">WELCOME BACK</span><h1>تسجيل الدخول</h1><p class="muted">تسجيل دخول الإدارة والموظفين إلى مساحة العمل.</p></div></div>
+    <p class="muted">دخول الإدارة والموظفين فقط؛ العميل لا يحتاج إلى بريد إلكتروني أو كلمة مرور.</p><div class="grid"><div><label>البريد الإلكتروني</label><input id="email" type="email" autocomplete="username" placeholder="name@example.com"></div><div><label>كلمة المرور</label><input id="password" type="password" autocomplete="current-password" placeholder="••••••••"></div></div><button id="loginBtn">دخول إلى الحساب</button>
     <div class="login-secondary"><h2>تسجيل العملاء</h2><p class="muted">لا يحتاج العميل إلى بريد إلكتروني أو كلمة مرور أو رمز تحقق. يتم التسجيل من خلال QR الخاص بالفرع، بإدخال الاسم ورقم الهاتف وتاريخ الميلاد الاختياري، ثم يظهر كارت الولاء تلقائياً.</p></div>
     <div id="loginStatus" class="status hidden"></div>
   </section>
@@ -147,7 +149,7 @@
           <div class="staff-card-heading"><span class="staff-icon">⌗</span><div><h2>التعرّف على كارت العميل</h2><p class="muted">امسح QR الموجود على كارت العميل أو أدخل الرمز يدوياً.</p></div></div>
           <div class="enroll-qr-panel"><h3>تسجيل عميل جديد عبر QR</h3><p class="muted">اختر الفرع واعرض هذا الرمز للعميل لفتح صفحة التسجيل.</p><label for="enrollBranchSelect">فرع التسجيل</label><select id="enrollBranchSelect"><option value="">اختر الفرع لعرض QR التسجيل</option></select><div id="enrollQrWrap" class="hidden enroll-qr-wrap"><canvas id="enrollQrCanvas" width="210" height="210"></canvas><small>يمسح العميل الكود بكاميرا هاتفه لتسجيل بياناته وإنشاء كارت الولاء.</small><input id="enrollQrLink" readonly aria-label="رابط التسجيل"><button id="copyEnrollLinkBtn" type="button" class="secondary">نسخ رابط التسجيل</button></div><div id="enrollQrStatus" class="status hidden"></div></div>
           <div class="camera-stage" id="cameraPlaceholder"><div class="camera-placeholder"><b>▦</b>وجّه الكاميرا نحو رمز QR</div></div>
-          <video id="qrVideo" class="hidden" playsinline></video>
+          <div id="qrReader" class="hidden"></div><video id="qrVideo" class="hidden" playsinline></video>
           <div class="scan-actions"><button id="startScanBtn" class="gold">▣ تشغيل الكاميرا</button><button id="stopScanBtn" class="secondary hidden">إيقاف الكاميرا</button></div>
           <div class="scan-manual subsection"><div><label>رمز البطاقة أو QR</label><input id="qrTokenInput" autocomplete="off" placeholder="امسح الرمز أو الصقه هنا"></div><button id="lookupQrBtn">بحث عن العميل</button></div>
           <div id="scanStatus" class="status hidden"></div>
@@ -197,6 +199,7 @@
   </section>
 </main>
 <script src="https://cdn.jsdelivr.net/npm/qrcode@1.5.4/build/qrcode.min.js"></script>
-<script type="module" src="/app.mjs"></script>
+<script src="https://cdn.jsdelivr.net/npm/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+<script type="module" src="/app.mjs?v=20261220-live1"></script>
 </body>
 </html>

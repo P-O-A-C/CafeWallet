@@ -100,6 +100,9 @@
     .pill-note{display:inline-flex;align-items:center;gap:7px;font-size:11px;color:#53685c;background:#edf3ec;border-radius:30px;padding:7px 11px}
     @media(max-width:760px){main{margin:18px auto 38px;padding:0 13px}.panel{padding:17px;border-radius:16px}.app-toolbar{align-items:flex-start;flex-direction:column}.toolbar-user{width:100%;justify-content:space-between}.staff-layout{grid-template-columns:1fr}.workspace-banner{padding:20px;border-radius:18px}.wallet-grid{grid-template-columns:minmax(0,1fr)}.digital-card{min-height:320px}}
     @media(max-width:430px){.site-header{padding:11px 13px}.brand-name{font-size:17px}.brand-mark{width:38px;height:38px}#headerUser{font-size:10px}.wallet-card-top{align-items:flex-start}.business-lockup strong{max-width:160px}.digital-card{padding:18px;border-radius:21px}.card-stamps{gap:4px}.card-stamp{font-size:8px}.wallet-actions button{padding:10px 7px;font-size:10px}.scan-manual{grid-template-columns:1fr}.scan-manual button{width:100%}.workspace-banner h2{font-size:20px}}
+
+    .enroll-qr-panel{margin:16px 0;padding:15px;border:1px dashed #c9d8ca;border-radius:16px;background:#f8faf7}.enroll-qr-panel h3{margin:0 0 4px;color:var(--green)}.enroll-qr-wrap{margin-top:12px;display:grid;justify-items:center;gap:9px}.enroll-qr-wrap canvas{max-width:100%;height:auto;background:#fff;padding:8px;border-radius:12px}.enroll-qr-wrap small{color:var(--muted);text-align:center}.enroll-qr-wrap input{direction:ltr;font-size:11px}.enroll-qr-wrap button{width:100%}
+    #qrReader{width:100%;max-width:420px;margin:10px auto;border-radius:14px;overflow:hidden}#qrReader video{width:100%!important;height:auto!important}
   </style>
 </head>
 <body>
@@ -135,8 +138,9 @@
       <section id="staffWorkspace" class="staff-layout">
         <div class="staff-scan-card">
           <div class="staff-card-heading"><span class="staff-icon">⌗</span><div><h2>التعرّف على كارت العميل</h2><p class="muted">امسح QR الموجود على كارت العميل أو أدخل الرمز يدوياً.</p></div></div>
+          <div class="enroll-qr-panel"><h3>تسجيل عميل جديد عبر QR</h3><p class="muted">اختر الفرع واعرض الرمز على العميل لفتح نموذج التسجيل.</p><label for="enrollBranchSelect">فرع التسجيل</label><select id="enrollBranchSelect"><option value="">اختر الفرع لعرض QR التسجيل</option></select><div id="enrollQrWrap" class="hidden enroll-qr-wrap"><canvas id="enrollQrCanvas" width="210" height="210"></canvas><small>امسح هذا الرمز بكاميرا الهاتف لفتح التسجيل بالاسم ورقم الهاتف وتاريخ الميلاد الاختياري.</small><input id="enrollQrLink" readonly aria-label="رابط التسجيل"><button id="copyEnrollLinkBtn" type="button" class="secondary">نسخ رابط التسجيل</button></div><div id="enrollQrStatus" class="status hidden"></div></div>
           <div class="camera-stage" id="cameraPlaceholder"><div class="camera-placeholder"><b>▦</b>وجّه الكاميرا نحو رمز QR</div></div>
-          <video id="qrVideo" class="hidden" playsinline></video>
+          <div id="qrReader" class="hidden"></div><video id="qrVideo" class="hidden" playsinline></video>
           <div class="scan-actions"><button id="startScanBtn" class="gold">▣ تشغيل الكاميرا</button><button id="stopScanBtn" class="secondary hidden">إيقاف الكاميرا</button></div>
           <div class="scan-manual subsection"><div><label>رمز البطاقة أو QR</label><input id="qrTokenInput" autocomplete="off" placeholder="امسح الرمز أو الصقه هنا"></div><button id="lookupQrBtn">بحث عن العميل</button></div>
           <div id="scanStatus" class="status hidden"></div>
@@ -165,6 +169,7 @@
 
       <div id="businessAdminWorkspace" class="hidden">
         <div class="panel"><div class="section-heading"><div><span class="eyebrow">BUSINESS OVERVIEW</span><h2>ملخص النشاط</h2></div></div><div id="metrics" class="metrics"></div></div>
+        <div id="visitRewardSettingsPanel" class="panel hidden"><h2>مكافأة إكمال 10 زيارات</h2><p class="muted">حدد الهدية التي يحصل عليها العميل عند إكمال البطاقة.</p><div class="grid"><div><label>اسم الهدية / المكافأة</label><input id="visitRewardTitle" maxlength="100" placeholder="مثال: مشروب مجاني"></div><div><label>صلاحية القسيمة بالأيام</label><input id="visitRewardValidityDays" type="number" min="1" max="365" value="30"></div></div><label>تفاصيل القسيمة (اختياري)</label><textarea id="visitRewardDescription" rows="2" maxlength="500" placeholder="تفاصيل وشروط استلام الهدية"></textarea><button id="saveVisitRewardBtn" class="gold">حفظ مكافأة الزيارات</button><div id="visitRewardSettingsStatus" class="status hidden"></div></div>
         <div id="brandingPanel" class="panel hidden"><h2>هوية بطاقة الولاء</h2><p class="muted">تظهر هذه البيانات على بطاقات Google وApple.</p><div class="grid"><div><label>اسم النشاط الظاهر</label><input id="brandingName" maxlength="80"></div><div><label>رابط الشعار PNG</label><input id="brandingLogo" type="url" placeholder="https://example.com/logo.png"></div><div><label>اللون الأساسي</label><input id="brandingPrimary" type="text" value="#173F35"></div><div><label>اللون المميز</label><input id="brandingAccent" type="text" value="#C9A65B"></div><div><label>لغة البطاقة الافتراضية</label><select id="brandingLanguage"><option value="ar">العربية</option><option value="en">English</option></select></div></div><button id="saveBrandingBtn">حفظ الهوية ومزامنة البطاقات</button><div id="brandingStatus" class="status hidden"></div></div>
         <div id="teamPanel" class="panel hidden"><h2>فريق العمل والصلاحيات</h2><p class="muted">المالك والمدير فقط يمكنهما دعوة المستخدمين.</p><div class="grid"><div><label>البريد الإلكتروني للموظف</label><input id="teamEmail" type="email"></div><div><label>الصلاحية</label><select id="teamRole"><option value="staff">موظف</option><option value="cashier">كاشير</option><option value="marketer">تسويق</option><option value="analyst">تقارير</option><option value="manager">مدير</option></select></div></div><button id="inviteTeamBtn">دعوة عضو فريق</button><div id="teamStatus" class="status hidden"></div><div id="teamMembers" class="items"></div></div>
         <div class="grid">
@@ -185,6 +190,7 @@
   </section>
 </main>
 <script src="https://cdn.jsdelivr.net/npm/qrcode@1.5.4/build/qrcode.min.js"></script>
-<script type="module" src="/app.mjs"></script>
+<script src="https://cdn.jsdelivr.net/npm/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+<script type="module" src="./poac-wallet-platform/public/app.mjs?v=20261220-live1"></script>
 </body>
 </html>

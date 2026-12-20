@@ -227,10 +227,15 @@ async function loadTenant(tenantId) {
   $('awardPointsPanel')?.classList.toggle('hidden', visitMode);
   $('rewardPanel')?.classList.toggle('hidden', visitMode);
   const previousBranch = $('visitBranchSelect').value;
-  $('visitBranchSelect').innerHTML = '<option value="">اختر الفرع</option>' + (branches.branches || []).map((branch) => `<option value="${esc(branch.id)}">${esc(branch.name)}</option>`).join('');
-  $('enrollBranchSelect').innerHTML = '<option value="">اختر الفرع لعرض QR التسجيل</option>' + (branches.branches || []).map((branch) => `<option value="${esc(branch.id)}">${esc(branch.name)}</option>`).join('');
+  const previousEnrollBranch = $('enrollBranchSelect').value;
+  const branchOptions = (branches.branches || []).map((branch) => `<option value="${esc(branch.id)}">${esc(branch.name)}</option>`).join('');
+  $('visitBranchSelect').innerHTML = '<option value="">اختر الفرع</option>' + branchOptions;
+  $('enrollBranchSelect').innerHTML = '<option value="">اختر الفرع لعرض QR التسجيل</option>' + branchOptions;
+  const defaultBranch = (branches.branches || []).some((branch) => branch.id === previousBranch) ? previousBranch : (branches.branches || [])[0]?.id || '';
+  const enrollBranch = (branches.branches || []).some((branch) => branch.id === previousEnrollBranch) ? previousEnrollBranch : defaultBranch;
+  $('visitBranchSelect').value = defaultBranch;
+  $('enrollBranchSelect').value = enrollBranch;
   $('enrollQrWrap').classList.add('hidden');
-  if ((branches.branches || []).some((branch) => branch.id === previousBranch)) $('visitBranchSelect').value = previousBranch;
   await renderEnrollmentQr();
   $('staffActionTitle').textContent = visitMode ? 'تسجيل الزيارة' : 'تسجيل عملية البيع';
   $('staffActionDescription').textContent = visitMode
@@ -313,15 +318,25 @@ async function renderEnrollmentQr() {
   const programId = activeProgram?.id;
   if (!branchId || !programId || !activeTenant || activeProgram?.earn_mode !== 'visit') {
     $('enrollQrWrap').classList.add('hidden');
+    if (activeProgram && activeProgram.earn_mode !== 'visit') showStatus('enrollQrStatus', 'رمز تسجيل الزيارات متاح عند اختيار برنامج الولاء بنظام الزيارات.');
     return;
   }
   const url = new URL(`${API_BASE}/enroll.html`);
   url.searchParams.set('tenant', activeTenant);
   url.searchParams.set('branch', branchId);
   url.searchParams.set('program', programId);
-  $('enrollQrWrap').classList.remove('hidden');
   $('enrollQrLink').value = url.toString();
-  if (window.QRCode?.toCanvas) await window.QRCode.toCanvas(canvas, url.toString(), { width: 210, margin: 2, errorCorrectionLevel: 'M', color: { dark: '#173f35', light: '#ffffff' } });
+  $('enrollQrWrap').classList.remove('hidden');
+  if (!window.QRCode?.toCanvas) {
+    showStatus('enrollQrStatus', 'تعذر تحميل مولّد QR. استخدم رابط التسجيل الظاهر أسفل الرمز مؤقتاً.', true);
+    return;
+  }
+  try {
+    await window.QRCode.toCanvas(canvas, url.toString(), { width: 210, margin: 2, errorCorrectionLevel: 'M', color: { dark: '#173f35', light: '#ffffff' } });
+    hideStatus('enrollQrStatus');
+  } catch (error) {
+    showStatus('enrollQrStatus', `تعذر إنشاء رمز التسجيل: ${error.message}`, true);
+  }
 }
 $('enrollBranchSelect').addEventListener('change', () => { $('visitBranchSelect').value = $('enrollBranchSelect').value; renderEnrollmentQr().catch((error) => showStatus('enrollQrStatus', error.message, true)); });
 $('copyEnrollLinkBtn').addEventListener('click', async () => {
@@ -346,40 +361,84 @@ $('lookupQrBtn').addEventListener('click', async () => {
   }
 });
 let activeQrStream = null;
-function stopQrCamera() {
+let activeHtml5Qr = null;
+async function stopQrCamera() {
+  if (activeHtml5Qr) {
+    try { if (activeHtml5Qr.isScanning) await activeHtml5Qr.stop(); } catch {}
+    try { await activeHtml5Qr.clear(); } catch {}
+    activeHtml5Qr = null;
+  }
   const video = $('qrVideo');
   if (activeQrStream) activeQrStream.getTracks().forEach((track) => track.stop());
   activeQrStream = null;
-  video.srcObject = null;
-  video.classList.add('hidden');
+  if (video) { video.srcObject = null; video.classList.add('hidden'); }
+  $('qrReader')?.classList.add('hidden');
   $('cameraPlaceholder').classList.remove('hidden');
   $('stopScanBtn').classList.add('hidden');
 }
 $('startScanBtn').addEventListener('click', async () => {
   const video = $('qrVideo');
-  if (!('BarcodeDetector' in window)) { showStatus('scanStatus', 'المتصفح لا يدعم مسح QR بالكاميرا هنا. استخدم قارئ QR خارجي والصق القيمة في الحقل.', true); return; }
+  $('stopScanBtn').classList.remove('hidden');
+  $('cameraPlaceholder').classList.add('hidden');
   try {
+    // Preferred scanner: works across a wider range of supported mobile and desktop browsers.
+    if (window.Html5Qrcode) {
+      const reader = $('qrReader');
+      reader.classList.remove('hidden');
+      activeHtml5Qr = new window.Html5Qrcode('qrReader', { verbose: false });
+      await activeHtml5Qr.start(
+        { facingMode: 'environment' },
+        { fps: 10, qrbox: { width: 220, height: 220 }, aspectRatio: 1 },
+        async (decodedText) => {
+          $('qrTokenInput').value = decodedText;
+          await stopQrCamera();
+          try { await lookupStaffQr(decodedText); }
+          catch (error) { showStatus('scanStatus', error.message, true); }
+        },
+        () => {}
+      );
+      showStatus('scanStatus', 'الكاميرا تعمل. وجّهها إلى QR الموجود على بطاقة العميل.');
+      return;
+    }
+    // Native fallback when the QR library CDN is unavailable.
+    if (!('BarcodeDetector' in window) || !navigator.mediaDevices?.getUserMedia) throw new Error('المتصفح لا يدعم مسح QR بالكاميرا. استخدم حقل رمز البطاقة اليدوي.');
     const detector = new BarcodeDetector({ formats: ['qr_code'] });
     activeQrStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' } } });
-    video.srcObject = activeQrStream; video.classList.remove('hidden'); $('cameraPlaceholder').classList.add('hidden'); $('stopScanBtn').classList.remove('hidden'); await video.play();
-    showStatus('scanStatus', 'وجه الكاميرا إلى رمز QR الموجود على بطاقة العميل.');
+    video.srcObject = activeQrStream; video.classList.remove('hidden'); $('stopScanBtn').classList.remove('hidden'); await video.play();
+    showStatus('scanStatus', 'الكاميرا تعمل. وجّهها إلى QR الموجود على بطاقة العميل.');
     const scan = async () => {
       if (!video.srcObject) return;
       try {
         const codes = await detector.detect(video);
         if (codes.length && codes[0].rawValue) {
-          $('qrTokenInput').value = codes[0].rawValue;
-          stopQrCamera();
-          await lookupStaffQr(codes[0].rawValue);
+          const token = codes[0].rawValue;
+          $('qrTokenInput').value = token;
+          await stopQrCamera();
+          try { await lookupStaffQr(token); } catch (error) { showStatus('scanStatus', error.message, true); }
           return;
         }
       } catch (error) { showStatus('scanStatus', error.message, true); }
       if (video.srcObject) requestAnimationFrame(scan);
     };
     requestAnimationFrame(scan);
-  } catch (error) { stopQrCamera(); showStatus('scanStatus', `تعذر تشغيل الكاميرا: ${error.message}`, true); }
+  } catch (error) {
+    await stopQrCamera();
+    showStatus('scanStatus', `تعذر تشغيل الكاميرا: ${error.message}`, true);
+  }
 });
-$('stopScanBtn').addEventListener('click', stopQrCamera);
+$('stopScanBtn').addEventListener('click', () => { stopQrCamera(); });
+
+$('loginBtn')?.addEventListener('click', async () => {
+  try {
+    showStatus('loginStatus', 'جارٍ تسجيل الدخول...');
+    if (!supabase) throw new Error('خدمة الدخول لم تجهز بعد. أعد تحميل الصفحة.');
+    const { data, error } = await supabase.auth.signInWithPassword({ email: $('email').value.trim(), password: $('password').value });
+    if (error) throw error;
+    session = data.session;
+    await refreshMe();
+    hideStatus('loginStatus');
+  } catch (error) { showStatus('loginStatus', error.message, true); }
+});
 
 $('logoutBtn').addEventListener('click', async () => { stopQrCamera(); await supabase.auth.signOut(); session = null; location.reload(); });
 $('refreshCustomerCardsBtn').addEventListener('click', async () => { await loadCustomerMemberships(); });
