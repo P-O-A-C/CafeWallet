@@ -63,8 +63,15 @@ async function refreshMe() {
 function safeHex(value, fallback) {
   return /^#[0-9a-f]{6}$/i.test(String(value || '')) ? value : fallback;
 }
-function renderCardStamps(balance, max) {
-  return Array.from({ length: max }, (_, index) => `<span class="card-stamp ${index < balance ? 'filled' : ''}">${index < balance ? '✓' : index + 1}</span>`).join('');
+function renderCardStamps(balance, max, stampImageUrl = '') {
+  const safeImageUrl = /^https:\/\//i.test(String(stampImageUrl || '')) ? esc(stampImageUrl) : '';
+  return Array.from({ length: max }, (_, index) => {
+    const filled = index < balance;
+    const content = filled && safeImageUrl
+      ? `<img src="${safeImageUrl}" alt="" loading="lazy" decoding="async">`
+      : (filled ? '✓' : index + 1);
+    return `<span class="card-stamp ${filled ? 'filled' : ''}">${content}</span>`;
+  }).join('');
 }
 async function paintCustomerQrs(root) {
   const boxes = [...root.querySelectorAll('[data-wallet-qr], [data-voucher-qr], [data-staff-voucher-qr]')];
@@ -113,7 +120,7 @@ async function loadCustomerMemberships() {
       const initial = [...businessName.trim()][0] || 'P';
       const progressLabel = isVisit ? `${balance} / ${max}` : `${Number(m.points_balance || 0).toLocaleString('en-US')} نقطة`;
       const titleLabel = isVisit ? 'بطاقة زيارات' : 'بطاقة نقاط';
-      const progress = isVisit ? `<div class="card-stamp-label"><span>تقدم الزيارات</span><strong>${balance} من ${max}</strong></div><div class="card-stamps">${renderCardStamps(balance,max)}</div><div class="card-progress-track"><div class="card-progress-fill" style="width:${Math.round((balance/max)*100)}%"></div></div>` : `<div class="card-stamp-label"><span>رصيد نقاط الولاء</span><strong>${progressLabel}</strong></div>`;
+      const progress = isVisit ? `<div class="card-stamp-label"><span>تقدم الزيارات</span><strong>${balance} من ${max}</strong></div><div class="card-stamps">${renderCardStamps(balance,max,tenant.stamp_image_url)}</div><div class="card-progress-track"><div class="card-progress-fill" style="width:${Math.round((balance/max)*100)}%"></div></div>` : `<div class="card-stamp-label"><span>رصيد نقاط الولاء</span><strong>${progressLabel}</strong></div>`;
       const visitMessage = isVisit
         ? (balance >= max ? 'اكتملت الزيارات المطلوبة. راجع الفرع لمعرفة المكافأة.' : balance === 0 ? 'ابدأ رحلتك بأول زيارة إلى الفرع.' : `باقي ${max-balance} زيارة لإكمال البطاقة.`)
         : 'استخدم بطاقتك عند كل عملية شراء.';
@@ -172,10 +179,67 @@ async function loadBranding() {
   const tenant = result.tenant || {};
   $('brandingName').value = tenant.name || '';
   $('brandingLogo').value = tenant.logo_url || '';
+  const stampPreview = $('brandingStampPreview');
+  if (tenant.stamp_image_url) {
+    stampPreview.src = tenant.stamp_image_url;
+    stampPreview.classList.remove('hidden');
+  } else {
+    stampPreview.removeAttribute('src');
+    stampPreview.classList.add('hidden');
+  }
   $('brandingPrimary').value = tenant.primary_color || '#173F35';
   $('brandingAccent').value = tenant.accent_color || '#C9A65B';
   $('brandingLanguage').value = tenant.default_language || 'ar';
 }
+
+async function uploadStampImage() {
+  const button = $('uploadStampImageBtn');
+  const file = $('brandingStampImage').files?.[0];
+  try {
+    if (!file) throw new Error('اختر صورة أيقونة أولاً.');
+    if (!['image/png','image/jpeg','image/webp'].includes(file.type)) throw new Error('الصيغ المدعومة: PNG أو JPG أو WebP.');
+    if (file.size > 8 * 1024 * 1024) throw new Error('حجم الصورة الأصلية يجب ألا يتجاوز 8 ميجابايت.');
+    button.disabled = true;
+    button.textContent = 'جارٍ تجهيز الصورة ورفعها...';
+    const image = await createImageBitmap(file);
+    const canvas = document.createElement('canvas');
+    canvas.width = 256; canvas.height = 256;
+    const ctx = canvas.getContext('2d');
+    const scale = Math.min(220 / image.width, 220 / image.height);
+    const width = Math.max(1, Math.round(image.width * scale));
+    const height = Math.max(1, Math.round(image.height * scale));
+    ctx.clearRect(0, 0, 256, 256);
+    ctx.drawImage(image, Math.round((256 - width) / 2), Math.round((256 - height) / 2), width, height);
+    image.close?.();
+    const blob = await new Promise((resolve, reject) => canvas.toBlob(
+      (value) => value ? resolve(value) : reject(new Error('تعذر تحويل الصورة.')),
+      'image/webp', 0.84
+    ));
+    if (blob.size > 180 * 1024) throw new Error('تعذر ضغط الصورة إلى الحجم المسموح. جرّب صورة أبسط.');
+    const dataUrl = await new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result);
+      reader.onerror = () => reject(new Error('تعذر قراءة ملف الصورة.'));
+      reader.readAsDataURL(blob);
+    });
+    const result = await api('/business/stamp-image', {
+      method: 'POST',
+      body: JSON.stringify({ data_url: dataUrl })
+    });
+    const preview = $('brandingStampPreview');
+    preview.src = result.stamp_image_url;
+    preview.classList.remove('hidden');
+    $('brandingStampImage').value = '';
+    showStatus('brandingStatus', 'تم رفع الأيقونة وحفظها. ستظهر داخل دوائر الزيارات المكتملة في بطاقة العميل.');
+    await loadCustomerMemberships();
+  } catch (error) {
+    showStatus('brandingStatus', error.message || 'تعذر رفع الأيقونة.', true);
+  } finally {
+    button.disabled = false;
+    button.textContent = 'رفع أيقونة الزيارات';
+  }
+}
+
 async function saveBranding() {
   try {
     const result = await api('/business/branding', { method: 'PATCH', body: JSON.stringify({
@@ -479,6 +543,7 @@ $('staffHistoryBranchSelect').addEventListener('change', loadStaffVisitHistory);
 
 $('refreshTenantsBtn').addEventListener('click', loadPlatformTenants);
 $('saveBrandingBtn').addEventListener('click', saveBranding);
+$('uploadStampImageBtn')?.addEventListener('click', uploadStampImage);
 $('inviteTeamBtn').addEventListener('click', async () => {
   try {
     const result = await api('/business/team', { method: 'POST', body: JSON.stringify({ email: $('teamEmail').value.trim(), role: $('teamRole').value }) });
@@ -497,6 +562,27 @@ $('qrTokenInput').addEventListener('keydown', (event) => { if (event.key === 'En
 
 let activeQrStream = null;
 let activeHtml5Qr = null;
+let html5QrLibraryPromise = null;
+async function ensureHtml5QrLibrary() {
+  if (window.Html5Qrcode) return;
+  if (!html5QrLibraryPromise) {
+    const scannerUrl = window.POAC_QR_SCANNER_URL || 'https://cafewallet.pointofattractioncustomers.workers.dev/assets/html5-qrcode.min.js?v=2.3.8';
+    html5QrLibraryPromise = new Promise((resolve, reject) => {
+      const script = document.createElement('script');
+      script.src = scannerUrl;
+      script.async = true;
+      script.onload = () => window.Html5Qrcode
+        ? resolve()
+        : reject(new Error('تم تنزيل ملف الماسح لكن لم يتم تشغيل المكتبة.'));
+      script.onerror = () => reject(new Error('تعذر تحميل مكتبة الماسح من بوابة POAC.'));
+      document.head.appendChild(script);
+    }).catch((error) => {
+      html5QrLibraryPromise = null;
+      throw error;
+    });
+  }
+  await html5QrLibraryPromise;
+}
 async function stopQrCamera() {
   if (activeHtml5Qr) {
     try { if (activeHtml5Qr.isScanning) await activeHtml5Qr.stop(); } catch {}
@@ -516,6 +602,13 @@ $('startScanBtn').addEventListener('click', async () => {
   $('stopScanBtn').classList.remove('hidden');
   $('cameraPlaceholder').classList.add('hidden');
   try {
+    // Load the scanner only when an employee actually opens the camera.
+    // The Cloudflare Worker serves it from a POAC-controlled same-origin asset endpoint.
+    let scannerLibraryError = null;
+    if (!window.Html5Qrcode) {
+      try { await ensureHtml5QrLibrary(); }
+      catch (error) { scannerLibraryError = error; }
+    }
     // Preferred scanner: works across a wider range of supported mobile and desktop browsers.
     if (window.Html5Qrcode) {
       const reader = $('qrReader');
@@ -535,8 +628,11 @@ $('startScanBtn').addEventListener('click', async () => {
       showStatus('scanStatus', 'الكاميرا تعمل. وجّهها إلى QR الموجود على بطاقة العميل.');
       return;
     }
-    // Native fallback when the QR library CDN is unavailable.
-    if (!('BarcodeDetector' in window) || !navigator.mediaDevices?.getUserMedia) throw new Error('المتصفح لا يدعم مسح QR بالكاميرا. استخدم حقل رمز البطاقة اليدوي.');
+    // Native browser fallback if the hosted scanner library cannot be reached.
+    if (!('BarcodeDetector' in window) || !navigator.mediaDevices?.getUserMedia) {
+      const libraryMessage = scannerLibraryError ? ` تعذر تحميل المكتبة: ${scannerLibraryError.message}.` : '';
+      throw new Error(`لا يتوفر قارئ QR بالكاميرا في هذا المتصفح.${libraryMessage} استخدم حقل رمز البطاقة اليدوي أو افتح الصفحة في متصفح يدعم الكاميرا.`);
+    }
     const detector = new BarcodeDetector({ formats: ['qr_code'] });
     activeQrStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' } } });
     video.srcObject = activeQrStream; video.classList.remove('hidden'); $('stopScanBtn').classList.remove('hidden'); await video.play();

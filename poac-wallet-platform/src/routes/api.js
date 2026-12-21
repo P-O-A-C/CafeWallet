@@ -277,10 +277,42 @@ function makeApiRouter({ config, adminClient }) {
   router.get('/business/branding', auth, requireTenantRole('owner','manager'), async (req, res, next) => {
     try {
       const { data, error } = await req.supabase.from('poac_wallet_tenants')
-        .select('id,name,logo_url,primary_color,accent_color,default_language')
+        .select('id,name,logo_url,stamp_image_url,primary_color,accent_color,default_language')
         .eq('id', req.tenantId).single();
       if (error) throw error;
       return res.json({ tenant: data });
+    } catch (error) { next(error); }
+  });
+
+
+  // Upload a small tenant-specific stamp icon used inside completed visit circles.
+  router.post('/business/stamp-image', auth, requireTenantRole('owner','manager'), async (req, res, next) => {
+    try {
+      if (!adminClient) return res.status(503).json({ error: 'Supabase service role key is not configured.' });
+      const dataUrl = String(req.body?.data_url || '');
+      const match = dataUrl.match(/^data:(image\/webp|image\/png|image\/jpeg);base64,([A-Za-z0-9+/=]+)$/);
+      if (!match) return res.status(400).json({ error: 'ملف الصورة غير صالح. ارفع PNG أو JPG أو WebP.' });
+      const contentType = match[1];
+      const bytes = Buffer.from(match[2], 'base64');
+      if (!bytes.length || bytes.length > 180 * 1024) return res.status(413).json({ error: 'حجم الأيقونة بعد الضغط يجب ألا يتجاوز 180 كيلوبايت.' });
+      const extension = contentType === 'image/webp' ? 'webp' : contentType === 'image/png' ? 'png' : 'jpg';
+      const objectPath = `${req.tenantId}/visit-stamp.${extension}`;
+      const { error: uploadError } = await adminClient.storage.from('poac-wallet-assets').upload(objectPath, bytes, {
+        contentType, upsert: true, cacheControl: '3600'
+      });
+      if (uploadError) throw uploadError;
+      const { data: publicData } = adminClient.storage.from('poac-wallet-assets').getPublicUrl(objectPath);
+      const stamp_image_url = publicData?.publicUrl;
+      if (!stamp_image_url) throw new Error('تعذر إنشاء رابط عام للصورة.');
+      const { error: updateError } = await adminClient.from('poac_wallet_tenants')
+        .update({ stamp_image_url }).eq('id', req.tenantId);
+      if (updateError) throw updateError;
+      await adminClient.from('poac_wallet_audit_logs').insert({
+        tenant_id: req.tenantId, actor_user_id: req.user.id,
+        action: 'business.stamp_image_updated', entity_type: 'tenant',
+        entity_id: req.tenantId, metadata: { stamp_image_url, content_type: contentType, size_bytes: bytes.length }
+      });
+      return res.json({ stamp_image_url });
     } catch (error) { next(error); }
   });
 
@@ -316,7 +348,7 @@ function makeApiRouter({ config, adminClient }) {
       }
       if (!Object.keys(patch).length) return res.status(400).json({ error: 'No branding fields were supplied.' });
       const { data: tenant, error } = await adminClient.from('poac_wallet_tenants').update(patch)
-        .eq('id', req.tenantId).select('id,name,logo_url,primary_color,accent_color,default_language').single();
+        .eq('id', req.tenantId).select('id,name,logo_url,stamp_image_url,primary_color,accent_color,default_language').single();
       if (error) throw error;
       await adminClient.from('poac_wallet_audit_logs').insert({ tenant_id: req.tenantId, actor_user_id: req.user.id, action: 'business.branding_updated', entity_type: 'tenant', entity_id: req.tenantId, metadata: patch });
       const sync = { googleClass: null, appleDevices: null };
@@ -967,7 +999,7 @@ function makeApiRouter({ config, adminClient }) {
       const customerIds = (ownCustomers || []).map((customer) => customer.id);
       if (!customerIds.length) return res.json({ memberships: [] });
       const { data, error } = await req.supabase.from('poac_wallet_memberships')
-        .select('id,tenant_id,customer_id,card_number,qr_token,points_balance,stamps_balance,status,poac_wallet_customers(full_name,phone),poac_wallet_tenants(name,slug,logo_url,primary_color,accent_color),poac_wallet_loyalty_programs(name,earn_mode,stamps_per_visit,max_stamps_per_card)')
+        .select('id,tenant_id,customer_id,card_number,qr_token,points_balance,stamps_balance,status,poac_wallet_customers(full_name,phone),poac_wallet_tenants(name,slug,logo_url,stamp_image_url,primary_color,accent_color),poac_wallet_loyalty_programs(name,earn_mode,stamps_per_visit,max_stamps_per_card)')
         .in('customer_id', customerIds);
       if (error) throw error;
       return res.json({ memberships: data || [] });
