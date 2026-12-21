@@ -1,8 +1,10 @@
-name = "poac-wallet-edge"
+name = "poac-wallet-dev"
 main = "worker.js"
-compatibility_date = "2026-12-16"
+compatibility_date = "2026-12-20"
 workers_dev = true
 
-# Set secrets separately:
-# wrangler secret put POAC_API_ORIGIN
-# wrangler secret put POAC_EDGE_TOKEN
+[[d1_databases]]
+binding = "DB"
+database_name = "poac-wallet-dev"
+database_id = "5fc8846b-2888-4a0f-a666-9814aa2aed5c"
+migrations_dir = "migrations"

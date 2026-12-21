@@ -1,0 +1,17 @@
+{
+  "name": "poac-wallet-cloudflare",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "POAC Wallet on Cloudflare Workers and D1",
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "d1:info": "wrangler d1 info poac-wallet-dev",
+    "d1:migrate:local": "wrangler d1 migrations apply poac-wallet-dev --local",
+    "d1:migrate:remote": "wrangler d1 migrations apply poac-wallet-dev --remote"
+  },
+  "devDependencies": {
+    "wrangler": "^4.0.0"
+  }
+}

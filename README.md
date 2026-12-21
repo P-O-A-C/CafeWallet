@@ -1,12 +1,19 @@
-# POAC WALLET project package
+# POAC Wallet
 
-This archive preserves the original PassKit Node SDK quickstart under `poac-wallet/` and adds an independent POAC WALLET platform implementation under `poac-wallet-platform/`.
+المصدر المعتمد لتطبيق POAC Wallet هو **Cloudflare Workers + D1**.
 
-- Arabic implementation guide: `poac-wallet-platform/README-AR.md`
-- Supabase schema and RLS: `poac-wallet-platform/supabase/migrations/001_initial_poac_wallet.sql`
-- Node API, Google Wallet and Apple Wallet integrations: `poac-wallet-platform/src/`
-- Arabic operating console: `poac-wallet-platform/public/`
-- Cloudflare edge gateway: `poac-wallet-platform/cloudflare/`
-- Original visual prototype: `preview.html`
+- كود التطبيق وإعداد النشر: `poac-wallet-platform/cloudflare/`
+- Worker: `poac-wallet-platform/cloudflare/worker.js`
+- إعداد Wrangler: `poac-wallet-platform/cloudflare/wrangler.toml`
+- مخطط D1: `poac-wallet-platform/cloudflare/migrations/0001_initial_schema.sql`
+- تعليمات التشغيل: `poac-wallet-platform/cloudflare/README-AR.md`
 
-Important: API credentials and Apple/Google certificates are not included. Configure a real Supabase project, Google Wallet Issuer, Apple Developer signing certificate and APNs key before issuing live passes. See `poac-wallet-platform/README-AR.md`.
+لإدارة التطبيق محليًا، افتح Terminal داخل مجلد `poac-wallet-platform/cloudflare` ثم نفّذ:
+
+```bash
+npm install
+npx wrangler login
+npx wrangler dev
+```
+
+لا تضع أسرار Cloudflare أو كلمات المرور أو مفاتيح Google/Apple داخل GitHub.
